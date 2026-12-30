@@ -352,10 +352,11 @@ public class TitleScene extends PixelScene {
 		return fb;
 	}
 
-	//opens the download page for the 3D version in the system browser
+	//downloads the latest installer from GitHub and launches it
 	private static class UpdateButton extends StyledButton {
 
 		private FirstPersonUpdate.State shownState = FirstPersonUpdate.State.IDLE;
+		private int shownPercent = -1;
 
 		public UpdateButton( Chrome.Type type ){
 			super(type, "Update");
@@ -365,9 +366,15 @@ public class TitleScene extends PixelScene {
 		public void update() {
 			super.update();
 			FirstPersonUpdate.State s = FirstPersonUpdate.state;
-			if (s != shownState){
+			int p = FirstPersonUpdate.percent;
+			if (s != shownState || (s == FirstPersonUpdate.State.DOWNLOADING && p != shownPercent)){
 				shownState = s;
-				text(s == FirstPersonUpdate.State.OPENED ? "Opened" : "Update");
+				shownPercent = p;
+				switch (s){
+					case DOWNLOADING: text(p + "%"); break;
+					case LAUNCHING:   text("Starting installer"); break;
+					default:          text("Update");
+				}
 				if (s == FirstPersonUpdate.State.FAILED){
 					ShatteredPixelDungeon.scene().addToFront(new WndMessage("Update failed: " + FirstPersonUpdate.error));
 				}
