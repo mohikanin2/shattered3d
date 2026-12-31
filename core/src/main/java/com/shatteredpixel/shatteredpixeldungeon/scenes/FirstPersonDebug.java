@@ -173,6 +173,13 @@ class FirstPersonDebug {
 				if (wait < 2f) return;
 				for (Mob m : l.mobs.toArray(new Mob[0])) { if (m.sprite != null) m.sprite.killAndErase(); m.destroy(); }
 				Dungeon.hero.HT = Dungeon.hero.HP = 500;
+				FirstPersonView.follow(-1f, 0f, true);
+				float left = FirstPersonView.yaw();
+				FirstPersonView.follow(0f, 0f, true);
+				float middle = FirstPersonView.yaw();
+				FirstPersonView.follow(1f, 0f, true);
+				check("side to side is a full turn, the same in both halves",
+						Math.abs(middle - left - Math.PI) < 0.001 && Math.abs(FirstPersonView.yaw() - middle - Math.PI) < 0.001);
 				goal = farthest(l, pos, 4);
 				check("a square to walk to", goal != -1);
 				if (goal == -1) { end(); return; }

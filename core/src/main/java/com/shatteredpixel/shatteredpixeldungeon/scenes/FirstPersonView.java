@@ -136,6 +136,7 @@ public class FirstPersonView extends Gizmo {
 	public FirstPersonView(){
 		inst = this;
 		STATUSES.clear();
+		bigMap = false;
 		DYING.clear();
 		MISSILES.clear();
 	}
@@ -143,18 +144,15 @@ public class FirstPersonView extends Gizmo {
 	//where the pointer was, from -1 (left, top) to 1 (right, bottom)
 	private static float mouseX = Float.NaN;
 
-	//The view turns and tilts with the pointer; at the left and right edge it keeps turning.
+	//One side of the screen to the other is a full turn, at the same rate everywhere.
 	static void follow( float x, float y, boolean active ){
 		x = Math.max(-1f, Math.min(1f, x));
 		y = Math.max(-1f, Math.min(1f, y));
 		float moved = Float.isNaN(mouseX) ? 0 : x - mouseX;
 		mouseX = x;
 		if (!active) return;
-		yaw += moved * 0.6f;
-		//not near the top and bottom, where the buttons and the small map are
-		if (Math.abs(x) > 0.92f && y > -0.35f && y < 0.5f) yaw += Math.signum(x) * 2f * Game.elapsed;
-		float tilt = -0.33f - 0.35f*y;
-		pitch += (tilt - pitch) * Math.min(1f, Game.elapsed * 10f);
+		yaw += moved * (float)Math.PI;	//x runs from -1 to 1
+		pitch = -0.33f - 0.35f*y;
 	}
 
 	public static void look( float dx, float dy ){
@@ -1003,13 +1001,69 @@ public class FirstPersonView extends Gizmo {
 
 	//---- the small map: the floor seen from above, with the tiles and sprites of the 2D game ----
 
-	private static final int MAP_CELLS = 17;  //squares shown across
+	private static final int MAP_CELLS = 17;  //squares shown across the small map
+	private static boolean bigMap;            //the whole floor, opened by a click on the small map
 
-	private void minimap( Level level ){
-		int size = Math.round(Math.min(Game.width, Game.height) * 0.3f);
+	//left, bottom (as OpenGL counts) and side length of the map, in pixels
+	private static int[] mapRect(){
+		int shortSide = Math.min(Game.width, Game.height);
+		if (bigMap){
+			int size = Math.round(shortSide * 0.72f);
+			return new int[]{(Game.width - size)/2, Game.height - size - Math.round(Game.height * 0.08f), size};
+		}
+		int size = Math.round(shortSide * 0.3f);
 		int margin = Math.max(4, size / 24);
 		//on the right, under the buttons of the top corner
-		int left = Game.width - size - margin, bottom = Game.height - size - Math.round(Game.height * 0.13f);
+		return new int[]{Game.width - size - margin, Game.height - size - Math.round(Game.height * 0.13f), size};
+	}
+
+	//centre and number of squares across of what the map shows
+	private float[] mapView( Level level ){
+		if (!bigMap) return new float[]{eyeX, eyeY, MAP_CELLS};
+		//the large map is fitted to what has been explored
+		int w = level.width(), x0 = w, x1 = 0, y0 = level.height(), y1 = 0;
+		for (int c = 0; c < level.length(); c++){
+			if (!known(level, c)) continue;
+			x0 = Math.min(x0, c % w); x1 = Math.max(x1, c % w);
+			y0 = Math.min(y0, c / w); y1 = Math.max(y1, c / w);
+		}
+		return new float[]{(x0 + x1 + 1)/2f, (y0 + y1 + 1)/2f, Math.max(MAP_CELLS, Math.max(x1 - x0, y1 - y0) + 3)};
+	}
+
+	static boolean mapOpen(){
+		return bigMap;
+	}
+
+	//A click that belongs to the map: -2 it is not one, -1 the map took it, else the square to walk to.
+	static int mapClick( float screenX, float screenY ){
+		Level level = Dungeon.level;
+		if (inst == null || level == null) return -2;
+		int[] box = mapRect();
+		float px = screenX - box[0], py = screenY - (Game.height - box[1] - box[2]);
+		boolean inside = px >= 0 && py >= 0 && px < box[2] && py < box[2];
+		if (!bigMap){
+			if (!inside) return -2;
+			bigMap = true;
+			return -1;
+		}
+		if (!inside){
+			bigMap = false;
+			return -1;
+		}
+		float[] view = inst.mapView(level);
+		int x = (int)Math.floor(view[0] - view[2]/2 + px / box[2] * view[2]);
+		int y = (int)Math.floor(view[1] - view[2]/2 + py / box[2] * view[2]);
+		if (x < 0 || y < 0 || x >= level.width() || y >= level.height()) return -1;
+		int c = x + y*level.width();
+		//unexplored squares and walls: the map stays open
+		if (!known(level, c) || (level.solid[c] && !level.passable[c])) return -1;
+		bigMap = false;
+		return c;
+	}
+
+	private void minimap( Level level ){
+		int[] box = mapRect();
+		int left = box[0], bottom = box[1], size = box[2];
 		Gdx.gl.glViewport(left, bottom, size, size);
 		Gdx.gl.glEnable(GL20.GL_SCISSOR_TEST);
 		Gdx.gl.glScissor(left, bottom, size, size);
@@ -1017,13 +1071,14 @@ public class FirstPersonView extends Gizmo {
 		Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
 
 		int w = level.width();
-		float half = MAP_CELLS / 2f;
-		//north is up, the hero in the middle
-		Matrix4 flat = new Matrix4().setToOrtho(eyeX - half, eyeX + half, eyeY + half, eyeY - half, -1, 1);
+		float[] view = mapView(level);
+		float cx = view[0], cy = view[1], n = view[2], half = n / 2f;
+		//north is up
+		Matrix4 flat = new Matrix4().setToOrtho(cx - half, cx + half, cy + half, cy - half, -1, 1);
 		Matrix4 keep = proj;
 		proj = flat;
-		int x0 = Math.max(0, (int)(eyeX - half)), x1 = Math.min(w - 1, (int)(eyeX + half));
-		int y0 = Math.max(0, (int)(eyeY - half)), y1 = Math.min(level.height() - 1, (int)(eyeY + half));
+		int x0 = Math.max(0, (int)(cx - half)), x1 = Math.min(w - 1, (int)(cx + half));
+		int y0 = Math.max(0, (int)(cy - half)), y1 = Math.min(level.height() - 1, (int)(cy + half));
 
 		begin(TextureCache.get(level.waterTex()));
 		for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++){
@@ -1051,7 +1106,20 @@ public class FirstPersonView extends Gizmo {
 		}
 		end();
 
+		//the shortest way to the chosen square
 		light = 1f;
+		HeroAction action = Dungeon.hero.curAction;
+		if (auto && action != null && action.dst >= 0 && action.dst < level.length()){
+			begin(TextureCache.createSolid(0xFFFFFFFF));
+			tr = 1f; tg = 0.85f; tb = 0.2f;
+			for (int c : way(level, Dungeon.hero.pos, action.dst)){
+				float a = c == action.dst ? 0.1f : 0.32f;
+				flatQuad(c % w + a, c / w + a, 1 - 2*a, 1 - 2*a, 0, 0, 1, 1);
+			}
+			tr = tg = tb = 1f;
+			end();
+		}
+
 		for (Heap h : level.heaps.valueList()){
 			if (h.seen && h.sprite != null && known(level, h.pos)) flatSprite(h.sprite, h.sprite.frame(), h.pos % w + 0.5f, h.pos / w + 0.5f);
 		}
@@ -1073,7 +1141,7 @@ public class FirstPersonView extends Gizmo {
 		vertex(bx + fy*0.3f, by - fx*0.3f, 0, 0, 1, 1f);
 		//frame
 		tr = tg = tb = 0.55f;
-		float e = MAP_CELLS * 2f / size, l = eyeX - half, t = eyeY - half, n = MAP_CELLS;
+		float e = n * 2f / size, l = cx - half, t = cy - half;
 		flatQuad(l, t, n, e, 0, 0, 1, 1);
 		flatQuad(l, t + n - e, n, e, 0, 0, 1, 1);
 		flatQuad(l, t, e, n, 0, 0, 1, 1);

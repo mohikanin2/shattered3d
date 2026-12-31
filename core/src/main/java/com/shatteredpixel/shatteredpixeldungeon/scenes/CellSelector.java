@@ -89,11 +89,18 @@ public class CellSelector extends ScrollArea {
 			
 			//first person: a click acts on the square under the mouse pointer
 			if (Dungeon.hero != null) {
+				int onMap = FirstPersonView.mapClick(event.current.x, event.current.y);
+				if (onMap == -1) return;
 				if (!Dungeon.hero.ready) {
 					GameScene.cancel();
 					return;
 				}
 				boolean aiming = GameScene.aiming(listener);
+				if (onMap >= 0){
+					if (!aiming) FirstPersonView.clicked();
+					select(onMap, PointerEvent.LEFT);
+					return;
+				}
 				int cell = FirstPersonView.pick(event.current.x, event.current.y, aiming || event.button == PointerEvent.RIGHT);
 				if (event.button == PointerEvent.RIGHT && !aiming) {
 					if (cell != -1) GameScene.examineCell(cell);
@@ -367,7 +374,7 @@ public class CellSelector extends ScrollArea {
 			FirstPersonView.follow(
 					2f * Gdx.input.getX() / Game.width - 1f,
 					2f * Gdx.input.getY() / Game.height - 1f,
-					!GameScene.needsCursor());
+					!GameScene.needsCursor() && !FirstPersonView.mapOpen());
 		}
 
 		leftStickAction = actionFromStick(ControllerHandler.leftStickPosition.x,
