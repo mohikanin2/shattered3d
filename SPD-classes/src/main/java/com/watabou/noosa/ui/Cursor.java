@@ -99,6 +99,8 @@ public class Cursor {
 
 	public static void captureCursor(boolean captured){
 		cursorCaptured = captured;
+		//the position may jump when the mouse is caught or let go
+		skip = 2;
 
 		if (captured) {
 			Gdx.input.setCursorCatched(true);
@@ -112,8 +114,17 @@ public class Cursor {
 		}
 	}
 
+	private static int lastX, lastY, skip;
+
 	public static PointF getCursorDelta(){
-		return new PointF(Gdx.input.getDeltaX(), Gdx.input.getDeltaY());
+		//the whole movement since the last frame. Gdx.input.getDeltaX() only holds the last mouse event,
+		// so most of the movement of a fast mouse is lost and the view stutters.
+		int x = Gdx.input.getX(), y = Gdx.input.getY();
+		PointF delta = skip > 0 ? new PointF() : new PointF(x - lastX, y - lastY);
+		if (skip > 0) skip--;
+		lastX = x;
+		lastY = y;
+		return delta;
 	}
 
 	public static boolean isCursorCaptured(){
