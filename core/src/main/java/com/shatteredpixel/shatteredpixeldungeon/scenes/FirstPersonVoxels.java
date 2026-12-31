@@ -218,7 +218,9 @@ class FirstPersonVoxels {
 				float dy = j + 0.5f - (highest + lowest + 1)/2f;
 				n = Math.round(depth*(float)Math.sqrt(Math.max(0, 1 - (dx*dx + dy*dy)/(r*r))));
 			} else if (kind == Kind.RELIEF){
+				//plump: two pixels at the outline, four one pixel in, six in the middle of the body
 				n = 2;
+				if (filled(on, i, j, fw, fh, 1)) n = filled(on, i, j, fw, fh, 2) ? 6 : 4;
 			} else if (kind == Kind.HEAD){
 				n = broad(on, i, j, fw, fh) ? Math.round(depth) : 2;
 			} else if (kind == Kind.ROUND){
@@ -264,9 +266,10 @@ class FirstPersonVoxels {
 						&& (i < from[j] + 2 || i > to[j] - 2)){
 					step = 1;
 				}
-				bend[i + j*fw] = 1 + step;
+				//the thicker pixels swell to the front and to the back alike
+				bend[i + j*fw] = 1 + step + (6 - deep[i + j*fw])/2;
 			}
-			most = 4;
+			most = 10;
 		}
 
 		int D = most + 1; //one spare layer in front for the lock
@@ -382,6 +385,15 @@ class FirstPersonVoxels {
 			if (full == 9) return true;
 		}
 		return false;
+	}
+
+	//every pixel up to reach away (straight) is part of the thing
+	private static boolean filled( boolean[] on, int i, int j, int fw, int fh, int reach ){
+		for (int d = -reach; d <= reach; d++){
+			if (i + d < 0 || i + d >= fw || j + d < 0 || j + d >= fh) return false;
+			if (!on[i + d + j*fw] || !on[i + (j + d)*fw]) return false;
+		}
+		return true;
 	}
 
 	//takes away pixels that hang on the thick part by a single side
