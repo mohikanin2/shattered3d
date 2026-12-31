@@ -30,6 +30,8 @@ import com.watabou.noosa.ui.Cursor;
 import com.watabou.utils.PointF;
 import com.shatteredpixel.shatteredpixeldungeon.Assets;
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
+import com.shatteredpixel.shatteredpixeldungeon.SPDAction;
+import com.watabou.input.KeyBindings;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Actor;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Char;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
@@ -131,7 +133,7 @@ public class FirstPersonView extends Gizmo {
 	private float rightX, rightZ;
 
 	private static final float WALK = 3.2f;     //tiles per second at normal speed
-	public static final float STEP = 0.28f;     //seconds the hero takes for one square
+	public static final float STEP = 0.22f;     //seconds the hero takes for one square
 	private static final float SWING = 0.3f;
 
 	public FirstPersonView(){
@@ -190,7 +192,12 @@ public class FirstPersonView extends Gizmo {
 			eyeY = ny;
 		}
 
-		if (forward == 0 && side == 0) return;
+		if (forward == 0 && side == 0){
+			jumpAsked = false;
+			return;
+		}
+		//after the question about jumping the keys have to be pressed again
+		if (jumpAsked) return;
 		if (auto){
 			//the keys take over from a clicked walk
 			auto = false;
@@ -201,7 +208,8 @@ public class FirstPersonView extends Gizmo {
 
 		//the pressed direction, turned with the view and snapped to the eight neighbouring squares
 		float sin = (float)Math.sin(yaw), cos = (float)Math.cos(yaw);
-		double a = Math.round(Math.atan2(sin*forward + cos*side, cos*forward - sin*side) / (Math.PI/4)) * (Math.PI/4);
+		double heading = Math.atan2(sin*forward + cos*side, cos*forward - sin*side);
+		double a = Math.round(heading / (Math.PI/4)) * (Math.PI/4);
 		int sx = (int)Math.round(Math.sin(a)), sy = -(int)Math.round(Math.cos(a));
 		//a diagonal step that is blocked slides along the wall
 		if (!open(level, hx + sx, hy + sy)){
@@ -209,8 +217,65 @@ public class FirstPersonView extends Gizmo {
 			else if (sy != 0 && open(level, hx, hy + sy)) sx = 0;
 			else return;
 		}
-		if (sx != 0 || sy != 0) enter(level, hero, hx + sx + (hy + sy)*w);
+		if (sx == 0 && sy == 0) return;
+		int to = hx + sx + (hy + sy)*w;
+
+		//walks round traps and chasms by itself. Straight into a chasm: the game asks about jumping.
+		//Stepping on a trap on purpose is done with a click.
+		if (!hero.flying && dangerous(level, to)){
+			double dir = Math.atan2(sx, -sy), off = Math.IEEEremainder(heading - dir, 2*Math.PI);
+			if (!level.pit[to] || Math.abs(off) > Math.PI/12){
+				int around = -1;
+				for (int k : off < 0 ? new int[]{-1, 1} : new int[]{1, -1}){
+					int ox = (int)Math.round(Math.sin(dir + k*Math.PI/4)), oy = -(int)Math.round(Math.cos(dir + k*Math.PI/4));
+					if (around == -1 && open(level, hx + ox, hy + oy) && !dangerous(level, hx + ox + (hy + oy)*w)){
+						around = hx + ox + (hy + oy)*w;
+					}
+				}
+				if (around != -1) to = around;
+				else if (!level.pit[to]) return;
+			}
+			jumpAsked = level.pit[to];
+		}
+		enter(level, hero, to);
 	}
+
+	private boolean jumpAsked;
+
+	//a chasm, or a trap the hero knows about
+	private static boolean dangerous( Level level, int c ){
+		Trap trap = level.traps.get(c);
+		return level.pit[c] || (trap != null && trap.visible && trap.active);
+	}
+
+	//an enemy stands there and the weapon does not reach: a click must not walk up to it
+	static boolean outOfReach( int cell ){
+		Char ch = Actor.findChar(cell);
+		return ch != null && ch.alignment == Char.Alignment.ENEMY && !Dungeon.hero.canAttack(ch);
+	}
+
+	//a click there would use something: an item, a chest, a door, stairs, a character
+	private static boolean usable( int cell ){
+		Level level = Dungeon.level;
+		if (cell == Dungeon.hero.pos) return false;
+		Char ch = Actor.findChar(cell);
+		if (ch != null) return level.heroFOV[cell];
+		Heap h = level.heaps.get(cell);
+		int t = level.map[cell];
+		return (h != null && h.seen) || level.getTransition(cell) != null || t == Terrain.DOOR || t == Terrain.ALCHEMY
+				|| t == Terrain.LOCKED_DOOR || t == Terrain.HERO_LKD_DR || t == Terrain.CRYSTAL_DOOR || t == Terrain.LOCKED_EXIT;
+	}
+
+	//red: a click attacks. Grey: an enemy, too far. Yellow: something to use. White: anything else.
+	static int crosshairColor( int aimed ){
+		Char ch = aimed == -1 ? null : Actor.findChar(aimed);
+		if (ch == null || ch.alignment != Char.Alignment.ENEMY) return aimed != -1 && usable(aimed) ? 0xFFDD33 : 0xFFFFFF;
+		//a throw or a wand has no reach to worry about
+		return !aiming && outOfReach(aimed) ? 0x888888 : 0xFF3333;
+	}
+
+	//a throw or a spell is waiting for its target
+	static boolean aiming;
 
 	//a square was clicked and the hero is about to walk there or act on it
 	static void clicked(){
@@ -231,13 +296,54 @@ public class FirstPersonView extends Gizmo {
 		Level level = Dungeon.level;
 		if (inst == null || inst.cam == null || level == null) return -1;
 		Ray ray = inst.cam.getPickRay(screenX, screenY, 0, 0, Game.width, Game.height);
+		int hit = inst.cast(level, ray, choosing);
+		//a shot that only just misses a creature goes to it. Pointing right at one always wins.
+		if (choosing && (hit == -1 || hit == Dungeon.hero.pos || Actor.findChar(hit) == null)){
+			int near = inst.almost(level, ray);
+			if (near != -1) return near;
+		}
+		return hit;
+	}
+
+	private static final double ASSIST = Math.toRadians(2.5);
+
+	//the square of the visible creature the ray passes closest to, within a small angle, or -1
+	private int almost( Level level, Ray ray ){
+		int best = -1, w = level.width();
+		double bestAngle = ASSIST;
+		for (Mob m : level.mobs.toArray(new Mob[0])){
+			if (m.sprite == null || !m.sprite.visible || !level.heroFOV[m.pos]) continue;
+			Vis v = vis(m);
+			float height = m.sprite.height()*PX, half = Math.max(0.32f, Math.min(0.9f, m.sprite.width() * PX * 0.45f));
+			float t = new Vector3(v.x, height/2, v.z).sub(ray.origin).dot(ray.direction);
+			if (t <= 0 || t >= RANGE) continue;
+			Vector3 p = new Vector3(ray.direction).scl(t).add(ray.origin);
+			float y = Math.max(0, Math.min(height, p.y));
+			float gap = Math.max(0, p.dst(v.x, y, v.z) - half);
+			double angle = Math.atan2(gap, t);
+			if (angle >= bestAngle) continue;
+			//not through walls
+			boolean hidden = false;
+			for (float f = 0.05f; f < 1f && !hidden; f += 0.02f){
+				int c = (int)(ray.origin.x + (v.x - ray.origin.x)*f) + (int)(ray.origin.z + (v.z - ray.origin.z)*f)*w;
+				hidden = c != m.pos && c != Dungeon.hero.pos && level.solid[c];
+			}
+			if (!hidden){
+				best = m.pos;
+				bestAngle = angle;
+			}
+		}
+		return best;
+	}
+
+	private int cast( Level level, Ray ray, boolean choosing ){
 		int w = level.width(), last = -1;
 		Mob[] mobs = level.mobs.toArray(new Mob[0]);
 		for (float d = 0; d < RANGE; d += 0.04f){
 			float x = ray.origin.x + ray.direction.x*d, y = ray.origin.y + ray.direction.y*d, z = ray.origin.z + ray.direction.z*d;
 			for (Mob m : mobs){
 				if (m.sprite == null || !m.sprite.visible || !level.heroFOV[m.pos]) continue;
-				Vis v = inst.vis(m);
+				Vis v = vis(m);
 				float half = Math.max(0.32f, Math.min(0.9f, m.sprite.width() * PX * 0.45f));
 				if (y >= 0 && y <= m.sprite.height()*PX + (m.flying ? 0.3f : 0f)
 						&& (x - v.x)*(x - v.x) + (z - v.z)*(z - v.z) < half*half) return m.pos;
@@ -349,6 +455,11 @@ public class FirstPersonView extends Gizmo {
 	}
 	static float yaw(){
 		return yaw;
+	}
+	//puts the crosshair exactly on a point
+	static void aimCentre( float x, float y, float z ){
+		aimAt(x, z);
+		pitch = (y - EYE_H) / (float)Math.hypot(x - inst.eyeX, z - inst.eyeY);
 	}
 	static float[] eye(){
 		return new float[]{inst.eyeX, inst.eyeY};
@@ -1045,6 +1156,10 @@ public class FirstPersonView extends Gizmo {
 		return bigMap;
 	}
 
+	static void toggleMap(){
+		bigMap = !bigMap;
+	}
+
 	//A click on the map never walks: it opens the map or marks a square. False: the click was not for the map.
 	static boolean mapClick( float screenX, float screenY ){
 		Level level = Dungeon.level;
@@ -1182,6 +1297,9 @@ public class FirstPersonView extends Gizmo {
 	private ColorBlock crossH, crossV;
 	private float fpsAge;
 
+	private RenderedTextBlock mapHint;
+	private String mapHintText;
+
 	private void overlay(){
 		Camera ui = PixelScene.uiCamera;
 		if (ui == null) return;
@@ -1192,16 +1310,29 @@ public class FirstPersonView extends Gizmo {
 				crossV = new ColorBlock(1, 7, 0xFFFFFFFF);
 				crossH.camera = crossV.camera = ui;
 			}
-			//red on an enemy
-			int aimed = pick(Game.width/2f, Game.height/2f, false);
-			Char ch = aimed == -1 ? null : Actor.findChar(aimed);
-			int color = ch != null && ch.alignment == Char.Alignment.ENEMY ? 0xFF3333 : 0xFFFFFF;
+			int color = crosshairColor(pick(Game.width/2f, Game.height/2f, aiming));
 			crossH.hardlight(color);
 			crossV.hardlight(color);
 			crossH.x = ui.width/2f - 3; crossH.y = ui.height/2f;
 			crossV.x = ui.width/2f;     crossV.y = ui.height/2f - 3;
 			crossH.draw();
 			crossV.draw();
+		}
+
+		//which key opens the map, under the small map
+		int key = KeyBindings.getFirstKeyForAction(SPDAction.MAP, false);
+		if (key != 0){
+			if (mapHint == null){
+				mapHint = PixelScene.renderTextBlock(7);
+				mapHint.hardlight(0xCCCCCC);
+				mapHint.camera = ui;
+			}
+			String name = "[" + KeyBindings.getKeyName(key) + "]";
+			if (!name.equals(mapHintText)) mapHint.text(mapHintText = name);
+			int[] box = mapRect();
+			PointF under = ui.screenToCamera(box[0] + box[2]/2, Game.height - box[1]);
+			mapHint.setPos(under.x - mapHint.width()/2f, under.y + 1);
+			mapHint.draw();
 		}
 
 		//frames per second, at the top of the screen
