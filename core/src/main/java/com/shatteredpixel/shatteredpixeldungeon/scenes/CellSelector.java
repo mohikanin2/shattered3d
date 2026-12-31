@@ -369,12 +369,15 @@ public class CellSelector extends ScrollArea {
 	public void update() {
 		super.update();
 
-		//The pointer is free, so the toolbar and the inventory can be clicked, and the view follows it.
-		if (DeviceCompat.isDesktop() && !ControllerHandler.controllerActive){
-			FirstPersonView.follow(
-					2f * Gdx.input.getX() / Game.width - 1f,
-					2f * Gdx.input.getY() / Game.height - 1f,
-					!GameScene.needsCursor() && !FirstPersonView.mapOpen());
+		//The mouse turns the view and a crosshair marks the middle of the screen. The pointer comes back
+		// while something has to be clicked: a window, the inventory, the large map, or while Alt is held.
+		boolean look = DeviceCompat.isDesktop() && !ControllerHandler.controllerActive
+				&& !GameScene.needsCursor() && !FirstPersonView.mapOpen() && !Gdx.input.isKeyPressed(Input.Keys.ALT_LEFT);
+		if (look && Cursor.isCursorCaptured()){
+			PointF d = Cursor.getCursorDelta();
+			FirstPersonView.look(d.x, d.y);
+		} else if (look != Cursor.isCursorCaptured()){
+			Cursor.captureCursor(look);
 		}
 
 		leftStickAction = actionFromStick(ControllerHandler.leftStickPosition.x,
