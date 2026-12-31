@@ -1913,7 +1913,7 @@ public class FirstPersonView extends Gizmo {
 				testHint = PixelScene.renderTextBlock(7);
 				testHint.hardlight(0x88FF88);
 				testHint.camera = ui;
-				testHint.text("TRYB TESTOWY  [F1]");
+				testHint.text("TRYB TESTOWY  [T]");
 			}
 			testHint.setPos((ui.width - testHint.width())/2f, ui.height*0.74f);
 			testHint.draw();

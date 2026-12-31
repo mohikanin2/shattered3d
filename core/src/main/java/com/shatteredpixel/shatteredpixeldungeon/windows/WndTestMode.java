@@ -7,9 +7,7 @@ import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Actor;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Statue;
-import com.shatteredpixel.shatteredpixeldungeon.items.Item;
 import com.shatteredpixel.shatteredpixeldungeon.journal.Bestiary;
-import com.shatteredpixel.shatteredpixeldungeon.journal.Catalog;
 import com.shatteredpixel.shatteredpixeldungeon.levels.Level;
 import com.shatteredpixel.shatteredpixeldungeon.messages.Messages;
 import com.shatteredpixel.shatteredpixeldungeon.scenes.GameScene;
@@ -87,7 +85,7 @@ public class WndTestMode extends Window {
 
 	private static ArrayList<Entry> menu(){
 		ArrayList<Entry> m = new ArrayList<>();
-		m.add(new Entry("Itemy", () -> open("Itemy", itemGroups())));
+		m.add(new Entry("Itemy", () -> GameScene.show(new WndTestItems())));
 		m.add(new Entry("Moby", () -> open("Przywołaj moba", mobs())));
 		m.add(new Entry("Piętra", () -> open("Idź na piętro", floors())));
 		m.add(new Entry("Odkryj całe piętro", () -> {
@@ -102,47 +100,6 @@ public class WndTestMode extends Window {
 			}
 		}));
 		return m;
-	}
-
-	//---- items ----
-
-	private static ArrayList<Entry> itemGroups(){
-		String[] names = {"Broń", "Zbroje", "Broń miotana", "Różdżki", "Pierścienie", "Artefakty", "Błyskotki",
-				"Wyposażenie różne", "Mikstury", "Nasiona", "Zwoje", "Kamienie", "Jedzenie", "Mikstury egzotyczne",
-				"Zwoje egzotyczne", "Bomby", "Strzałki", "Wywary i eliksiry", "Zaklęcia", "Różne"};
-		Catalog[] groups = {Catalog.MELEE_WEAPONS, Catalog.ARMOR, Catalog.THROWN_WEAPONS, Catalog.WANDS, Catalog.RINGS,
-				Catalog.ARTIFACTS, Catalog.TRINKETS, Catalog.MISC_EQUIPMENT, Catalog.POTIONS, Catalog.SEEDS, Catalog.SCROLLS,
-				Catalog.STONES, Catalog.FOOD, Catalog.EXOTIC_POTIONS, Catalog.EXOTIC_SCROLLS, Catalog.BOMBS,
-				Catalog.TIPPED_DARTS, Catalog.BREWS_ELIXIRS, Catalog.SPELLS, Catalog.MISC_CONSUMABLES};
-		ArrayList<Entry> list = new ArrayList<>();
-		for (int i = 0; i < groups.length; i++){
-			Catalog group = groups[i];
-			String name = names[i];
-			list.add(new Entry(name, () -> open(name, items(group))));
-		}
-		return list;
-	}
-
-	private static ArrayList<Entry> items( Catalog group ){
-		ArrayList<Entry> list = new ArrayList<>();
-		for (Class<?> c : group.items()){
-			if (!Item.class.isAssignableFrom(c)) continue;
-			try {
-				Item sample = (Item)Reflection.newInstance(c);
-				list.add(new Entry(Messages.titleCase(sample.trueName()), () -> give(c)));
-			} catch (Throwable ignored){
-				//a few can only be made by the game itself
-			}
-		}
-		return list;
-	}
-
-	private static void give( Class<?> c ){
-		Item item = (Item)Reflection.newInstance(c);
-		if (item == null) return;
-		if (item.stackable) item.quantity(10);
-		item.identify(false);
-		if (!item.collect()) Dungeon.level.drop(item, Dungeon.hero.pos).sprite.drop();
 	}
 
 	//---- creatures ----

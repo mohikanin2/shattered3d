@@ -98,11 +98,11 @@ public class WndGame extends Window {
 		}
 
 		if (Dungeon.testMode){
-			addButton( curBtn = new RedButton("Tryb testowy [F1]") {
+			addButton( curBtn = new RedButton("Tryb testowy [T]") {
 				@Override
 				protected void onClick() {
 					hide();
-					GameScene.show(new WndTestMode());
+					GameScene.show(new WndTestItems());
 				}
 			});
 			curBtn.textColor(Window.TITLE_COLOR);
