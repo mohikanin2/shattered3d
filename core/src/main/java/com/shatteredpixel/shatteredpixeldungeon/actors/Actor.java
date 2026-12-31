@@ -311,7 +311,19 @@ public abstract class Actor implements Bundlable {
 					doNext = false;
 					current = null;
 				} else {
-					doNext = acting.act();
+					try {
+						doNext = acting.act();
+					} catch (RuntimeException e){
+						//in the test mode a creature can be far from what it needs: it leaves, the game goes on
+						if (!Dungeon.testMode || !(acting instanceof com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob)) throw e;
+						com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob broken = (com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob)acting;
+						System.out.println("test mode removed " + broken.getClass().getSimpleName() + ": " + e);
+						if (broken.sprite != null) broken.sprite.killAndErase();
+						broken.destroy();
+						com.shatteredpixel.shatteredpixeldungeon.utils.GLog.w(broken.name() + ": działa tylko na swoim piętrze.");
+						current = null;
+						doNext = true;
+					}
 					if (doNext && (Dungeon.hero == null || !Dungeon.hero.isAlive())) {
 						doNext = false;
 						current = null;

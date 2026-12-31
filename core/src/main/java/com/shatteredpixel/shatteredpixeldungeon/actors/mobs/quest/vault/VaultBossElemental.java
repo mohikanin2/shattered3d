@@ -684,6 +684,7 @@ public class VaultBossElemental extends Mob {
 	}
 
 	public void setupFireWall(){
+		if (!(Dungeon.level instanceof RegularLevel) || ((RegularLevel)Dungeon.level).room(pos) == null) return;
 		FireWall wall = Buff.append(this, FireWall.class);
 		wall.cells = new int[10];
 		Room r = ((RegularLevel)Dungeon.level).room(pos);
@@ -1301,6 +1302,7 @@ public class VaultBossElemental extends Mob {
 
 	//TODO these aren't working great atm, perhaps it's better to use more but always go straight?
 	public void setupLightningChase(){
+		if (!(Dungeon.level instanceof RegularLevel) || ((RegularLevel)Dungeon.level).room(pos) == null) return;
 		Room r = ((RegularLevel)Dungeon.level).room(pos);
 		Point c = r.center();
 

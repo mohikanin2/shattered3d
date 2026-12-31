@@ -1662,6 +1662,7 @@ public class Hero extends Char {
 
 	@Override
 	public void damage( int dmg, Object src ) {
+		if (Dungeon.testMode) return;
 		if (buff(TimekeepersHourglass.timeStasis.class) != null
 				|| buff(TimeStasis.class) != null) {
 			return;
@@ -2209,6 +2210,10 @@ public class Hero extends Char {
 	public void die( Object cause ) {
 		
 		curAction = null;
+		if (Dungeon.testMode){
+			HP = HT;
+			return;
+		}
 
 		Ankh ankh = null;
 

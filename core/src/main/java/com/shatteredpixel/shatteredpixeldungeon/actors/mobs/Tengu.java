@@ -134,6 +134,11 @@ public class Tengu extends Mob {
 			return;
 		}
 
+		//outside its own floor, as in the test mode, it takes damage like anything else
+		if (!(Dungeon.level instanceof PrisonBossLevel)){
+			super.damage(dmg, src);
+			return;
+		}
 		PrisonBossLevel.State state = ((PrisonBossLevel)Dungeon.level).state();
 		
 		int hpBracket = HT / 8;
@@ -205,7 +210,7 @@ public class Tengu extends Mob {
 	
 	@Override
 	public boolean isAlive() {
-		return super.isAlive() || Dungeon.level.mobs.contains(this); //Tengu has special death rules, see prisonbosslevel.progress()
+		return super.isAlive() || (Dungeon.level instanceof PrisonBossLevel && Dungeon.level.mobs.contains(this)); //Tengu has special death rules, see prisonbosslevel.progress()
 	}
 
 	@Override

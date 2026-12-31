@@ -187,7 +187,7 @@ public class VaultBossElementalSprite extends MobSprite {
 	}
 
 	private Emitter[] createDoorEmitters(){
-		Room room = ((RegularLevel)Dungeon.level).room(ch.pos);
+		Room room = Dungeon.level instanceof RegularLevel ? ((RegularLevel)Dungeon.level).room(ch.pos) : null;
 		if (room instanceof VaultFinalRoom){
 			Emitter[] emitters = new Emitter[2];
 			emitters[0] = CellEmitter.get(Dungeon.level.pointToCell(((VaultFinalRoom) room).entryDoor));
