@@ -25,19 +25,20 @@ footer{position:fixed;left:0;right:0;bottom:0;background:#141312;border-top:2px 
 </style>
 </head>
 <body>
-<h1>Grafika Shattered3D</h1>
+<h1>Grafika Shattered3D, build /*BUILD*/</h1>
 <p>Kliknij „Podoba” albo „Nie podoba”, dopisz co zmienić, a na dole skopiuj prompt i wklej go do Claude.</p>
 <p>Przy rzeczach i itemach: po lewej widok z przodu (skórka z gry), po prawej model 3D pod kątem.</p>
 <nav id="nav"></nav>
 <main id="main"></main>
 <footer>
 <textarea id="general" rows="2" placeholder="Uwagi ogólne (ściany, światło, ręka, mapa...)"></textarea>
-<div style="margin-top:6px"><button id="copy">Kopiuj prompt dla Claude</button><span id="status"></span></div>
+<div style="margin-top:6px"><button id="copy">Kopiuj prompt dla Claude</button> <button id="clear">Wyczyść opinie</button><span id="status"></span></div>
 <textarea id="prompt" rows="6" readonly hidden></textarea>
 </footer>
 <script>
 const DATA = /*DATA*/[];
-const KEY = 'shattered3d-review';
+const KEY = 'shattered3d-review-/*BUILD*/';
+try { Object.keys(localStorage).filter(k => k.startsWith('shattered3d-review') && k !== KEY).forEach(k => localStorage.removeItem(k)); } catch (e) {}
 let notes = {};
 try { notes = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) {}
 function save(){ try { localStorage.setItem(KEY, JSON.stringify(notes)); } catch (e) {} }
@@ -83,6 +84,11 @@ function build(){
   if (good.length) out.push('', 'Podoba mi się (nie zmieniaj):', ...good);
   return out.join('\n');
 }
+document.getElementById('clear').onclick = e => {
+  if (!e.target.dataset.sure) { e.target.dataset.sure = 1; e.target.textContent = 'Kliknij jeszcze raz, żeby usunąć'; return; }
+  try { localStorage.removeItem(KEY); } catch (e) {}
+  location.reload();
+};
 document.getElementById('copy').onclick = async () => {
   const box = document.getElementById('prompt'), status = document.getElementById('status');
   box.value = build();

@@ -136,13 +136,13 @@ class FirstPersonArt {
 		String[] chestNames = {"chest_WOODEN", "chest_GOLDEN", "chest_CRYSTAL_CHEST"};
 		for (int i = 0; i < chests.length; i++){
 			final ItemSprite img = new ItemSprite(chests[i]);
-			add("obj-" + chestNames[i], 0.75f, false, v -> v.chestModel(img, 0, 0, 1, 0)).of(img, px*0.72f);
+			add("obj-" + chestNames[i], 0.95f, false, v -> v.chestModel(img, 0, 0, 1, 0)).of(img, px*0.8f);
 		}
 		{
 			//a mimic in its chest disguise, with its shorter lock
 			SmartTexture tx = TextureCache.get(Assets.Sprites.MIMIC);
 			RectF f = tx.uvRectBySize(16, 0, 16, 16);
-			add("obj-mimic", 0.75f, false, v -> v.mimicModel(tx, f));
+			add("obj-mimic", 0.95f, false, v -> v.mimicModel(tx, f));
 		}
 		int[] graves = {ItemSpriteSheet.TOMB, ItemSpriteSheet.BONES, ItemSpriteSheet.REMAINS};
 		Heap.Type[] types = {Heap.Type.TOMB, Heap.Type.SKELETON, Heap.Type.REMAINS};
