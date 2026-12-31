@@ -130,7 +130,7 @@ class FirstPersonDebug {
 	//---- scripted test ----
 
 	private static int stage = 0, startPos, goal, ratPos, startHP, clicks;
-	private static float wait;
+	private static float wait, held = Float.NaN;
 	private static Rat rat;
 
 	private static void check( String what, boolean ok ){
@@ -193,6 +193,11 @@ class FirstPersonDebug {
 				break;
 			case 2:
 				if (wait > 0.15f && clicks++ == 0) shot("path");
+				if (wait > 0.1f && Float.isNaN(held) && Dungeon.hero.curAction != null){
+					held = FirstPersonView.yaw();
+					FirstPersonView.look(300, 0);
+					check("mouse does not throw the view on a clicked walk", FirstPersonView.yaw() == held);
+				}
 				if (wait < 4f) return;
 				check("a click walks the hero there: " + pos + " / " + goal, pos == goal);
 				next();

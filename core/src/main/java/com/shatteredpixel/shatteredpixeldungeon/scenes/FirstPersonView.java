@@ -141,7 +141,13 @@ public class FirstPersonView extends Gizmo {
 		MISSILES.clear();
 	}
 
+	//on the way to a clicked square the view holds still, so the mouse does not throw it around
+	private static boolean walkingToClick(){
+		return auto && Dungeon.hero != null && Dungeon.hero.curAction != null;
+	}
+
 	public static void look( float dx, float dy ){
+		if (walkingToClick()) return;
 		yaw += dx * 0.005f;
 		pitch = Math.max(-0.7f, Math.min(0.5f, pitch - dy * 0.004f));
 	}
@@ -178,6 +184,13 @@ public class FirstPersonView extends Gizmo {
 			stepT = 0f;
 		}
 
+		//keep facing the clicked point; not when nearly there, or the view would swing round
+		HeroAction action = hero.curAction;
+		if (auto && action != null){
+			float tx = action.dst % w + 0.5f - eyeX, ty = action.dst / w + 0.5f - eyeY;
+			if (tx*tx + ty*ty > 1.4f*1.4f) turnTo(tx, ty);
+		}
+
 		//always glide to the middle of the hero's square, also after the keys are released
 		if (stepT < 1f){
 			stepT = Math.min(1f, stepT + Math.min(0.05f, Game.elapsed) * hero.speed() / STEP);
@@ -208,6 +221,13 @@ public class FirstPersonView extends Gizmo {
 			else return;
 		}
 		if (sx != 0 || sy != 0) enter(level, hero, hx + sx + (hy + sy)*w);
+	}
+
+	private void turnTo( float dx, float dy ){
+		float diff = (float)((Math.atan2(dx, -dy) - yaw) % (2*Math.PI));
+		if (diff > Math.PI) diff -= 2*Math.PI;
+		if (diff < -Math.PI) diff += 2*Math.PI;
+		yaw += diff * Math.min(1f, Game.elapsed * 6f);
 	}
 
 	//a square was clicked and the hero is about to walk there or act on it
@@ -342,6 +362,9 @@ public class FirstPersonView extends Gizmo {
 	}
 	static void aimAt( float x, float z ){
 		yaw = (float)Math.atan2(x - inst.eyeX, inst.eyeY - z);
+	}
+	static float yaw(){
+		return yaw;
 	}
 	static float[] eye(){
 		return new float[]{inst.eyeX, inst.eyeY};
