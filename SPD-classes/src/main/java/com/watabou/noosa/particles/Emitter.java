@@ -39,6 +39,10 @@ public class Emitter extends Group {
 	
 	protected Visual target;
 	public boolean fillTarget = true;
+
+	public Visual target(){
+		return target;
+	}
 	
 	protected float interval;
 	protected int quantity;

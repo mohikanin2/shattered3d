@@ -38,6 +38,10 @@ public class Tilemap extends Visual {
 	protected TextureFilm tileset;
 
 	protected int[] data;
+
+	public int tileData( int i ){
+		return data == null || i < 0 || i >= data.length ? -1 : data[i];
+	}
 	protected int mapWidth;
 	protected int mapHeight;
 	protected int size;
