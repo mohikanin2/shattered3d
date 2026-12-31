@@ -326,6 +326,10 @@ public class CellSelector extends ScrollArea {
 		@Override
 		public boolean onSignal(KeyEvent event) {
 			GameAction action = KeyBindings.getActionForKey( event );
+			if (event.pressed && Dungeon.testMode && event.code == Input.Keys.F1){
+				if (!GameScene.interfaceBlockingHero()) GameScene.show(new com.shatteredpixel.shatteredpixeldungeon.windows.WndTestMode());
+				return true;
+			}
 			if (event.pressed && (action == SPDAction.MAP
 					|| (action == SPDAction.BACK && FirstPersonView.mapOpen()))){
 				if (FirstPersonView.mapOpen() || !GameScene.interfaceBlockingHero()) FirstPersonView.toggleMap();

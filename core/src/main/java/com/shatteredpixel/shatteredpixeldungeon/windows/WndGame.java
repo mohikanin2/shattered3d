@@ -97,6 +97,17 @@ public class WndGame extends Window {
 			curBtn.icon(Icons.get(Icons.RANKINGS));
 		}
 
+		if (Dungeon.testMode){
+			addButton( curBtn = new RedButton("Tryb testowy [F1]") {
+				@Override
+				protected void onClick() {
+					hide();
+					GameScene.show(new WndTestMode());
+				}
+			});
+			curBtn.textColor(Window.TITLE_COLOR);
+		}
+
 		// Main menu
 		addButton(curBtn = new RedButton(Messages.get(this, "menu")) {
 			@Override

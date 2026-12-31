@@ -21,6 +21,8 @@
 
 package com.shatteredpixel.shatteredpixeldungeon.scenes;
 
+import com.shatteredpixel.shatteredpixeldungeon.ui.ActionIndicator;
+import com.shatteredpixel.shatteredpixeldungeon.actors.hero.HeroClass;
 import com.shatteredpixel.shatteredpixeldungeon.Assets;
 import com.shatteredpixel.shatteredpixeldungeon.Badges;
 import com.shatteredpixel.shatteredpixeldungeon.Chrome;
@@ -213,6 +215,15 @@ public class TitleScene extends PixelScene {
 		};
 		btnAbout.icon(Icons.get(Icons.SHPX));
 		add(btnAbout);
+
+		StyledButton btnTest = new StyledButton(GREY_TR, "Tryb testowy"){
+			@Override
+			protected void onClick() {
+				startTestMode();
+			}
+		};
+		btnTest.setRect(insets.left + 4, insets.top + 4, 72, 18);
+		add(btnTest);
 		
 		final int BTN_HEIGHT = 20;
 		int GAP = (int)(h - topRegion - (landscape() ? 3 : 4)*BTN_HEIGHT)/3;
@@ -525,4 +536,20 @@ public class TitleScene extends PixelScene {
 			ShatteredPixelDungeon.switchNoFade(SupporterScene.class);
 		}
 	}
+	//a fresh warrior in a save of its own, beyond the slots the player sees
+	static void startTestMode(){
+		GamesInProgress.curSlot = GamesInProgress.MAX_SLOTS + 1;
+		Dungeon.deleteGame(GamesInProgress.curSlot, true);
+		GamesInProgress.selectedClass = HeroClass.WARRIOR;
+		Dungeon.hero = null;
+		Dungeon.daily = Dungeon.dailyReplay = false;
+		Dungeon.initSeed();
+		Dungeon.testMode = true;
+		//runs with a chosen seed earn no badges
+		Dungeon.customSeedText = "TEST";
+		ActionIndicator.clearAction();
+		InterlevelScene.mode = InterlevelScene.Mode.DESCEND;
+		ShatteredPixelDungeon.switchScene(InterlevelScene.class);
+	}
+
 }

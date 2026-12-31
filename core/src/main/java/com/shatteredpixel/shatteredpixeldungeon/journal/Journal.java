@@ -70,6 +70,8 @@ public class Journal {
 	}
 
 	public static void saveGlobal(boolean force){
+		//what was only tried out is not remembered
+		if (com.shatteredpixel.shatteredpixeldungeon.Dungeon.testMode) return;
 		if (!force && !saveNeeded){
 			return;
 		}

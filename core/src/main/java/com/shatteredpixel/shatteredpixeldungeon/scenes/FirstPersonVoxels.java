@@ -5,6 +5,7 @@
  */
 package com.shatteredpixel.shatteredpixeldungeon.scenes;
 
+import com.shatteredpixel.shatteredpixeldungeon.sprites.ItemSpriteSheet;
 import com.watabou.gltextures.SmartTexture;
 import com.watabou.utils.RectF;
 
@@ -360,7 +361,45 @@ class FirstPersonVoxels {
 			}
 		}
 
+		if (kind == Kind.PAPER){
+			//wood: two browns of the horn on the same sheet
+			int horn = ItemSpriteSheet.ARTIFACT_HORN1;
+			int hx = horn % 16 * 16, hy = horn / 16 * 16;
+			int wood = ((hy + 2) << 16) | (hx + 13), dark = ((hy + 6) << 16) | (hx + 2);
+			int left0 = fw, right0 = -1;
+			for (int j = 0; j < fh; j++) if (to[j] >= 0){ left0 = Math.min(left0, from[j]); right0 = Math.max(right0, to[j]); }
+			//one along the top edge, one along the bottom edge
+			for (int end = 0; end < 2; end++){
+				int row = end == 0 ? highest : lowest;
+				float cz = bend[from[row] + row*fw] + fine - most/2f;
+				rod(corners, texel, shade, left0 - fw/2f - 3, right0 - fw/2f + 4, lowest - row + (end == 0 ? 1 : 2), cz, wood, dark);
+			}
+		}
+
 		return mesh(corners, texel, shade);
+	}
+
+	//a round stick lying across, from x0 to x1, with a knob at each end
+	private static void rod( ArrayList<float[]> corners, ArrayList<Integer> texel, ArrayList<Float> shade,
+	                         float x0, float x1, float cy, float cz, int wood, int knob ){
+		int sides = 8;
+		float[][] parts = {{x0, x0 + 2, 2.9f}, {x0 + 2, x1 - 2, 1.8f}, {x1 - 2, x1, 2.9f}};
+		for (int p = 0; p < parts.length; p++){
+			float a = parts[p][0], b = parts[p][1], r = parts[p][2];
+			int colour = p == 1 ? wood : knob;
+			for (int s = 0; s < sides; s++){
+				double t0 = 2*Math.PI*s/sides, t1 = 2*Math.PI*(s + 1)/sides;
+				float y0 = cy + r*(float)Math.sin(t0), z0 = cz + r*(float)Math.cos(t0);
+				float y1 = cy + r*(float)Math.sin(t1), z1 = cz + r*(float)Math.cos(t1);
+				quad(corners, a,y0,z0, b,y0,z0, b,y1,z1, a,y1,z1);
+				texel.add(colour); shade.add(0.75f + 0.25f*(float)Math.sin(t0 + Math.PI/sides));
+				//its two ends
+				quad(corners, a,cy,cz, a,y0,z0, a,y1,z1, a,cy,cz);
+				texel.add(colour); shade.add(0.7f);
+				quad(corners, b,cy,cz, b,y0,z0, b,y1,z1, b,cy,cz);
+				texel.add(colour); shade.add(0.85f);
+			}
+		}
 	}
 
 	private static Mesh mesh( ArrayList<float[]> corners, ArrayList<Integer> texel, ArrayList<Float> shade ){

@@ -14,6 +14,7 @@ import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.Ray;
+import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Piranha;
 import com.shatteredpixel.shatteredpixeldungeon.mechanics.ShadowCaster;
 import com.shatteredpixel.shatteredpixeldungeon.actors.blobs.Blob;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
@@ -570,10 +571,8 @@ public class FirstPersonView extends Gizmo {
 		int w = level.width();
 		int hx = Dungeon.hero.pos % w, hy = Dungeon.hero.pos / w;
 		if (eyeX < 0) walk(0, 0, 0);
-		//a turn is being played (attack, waiting, reading...): let it be seen
-		if (!Dungeon.hero.ready) flow = 0.1f;
-		dt = flow > 0 ? Math.min(0.05f, Game.elapsed) : 0;
-		flow -= Game.elapsed;
+		//creatures, water, gas and the like move whether the hero does or not
+		dt = Math.min(0.05f, Game.elapsed);
 		time += dt;
 		if (swing > 0) swing -= Game.elapsed;
 		else if (Dungeon.hero.sprite != null && Dungeon.hero.sprite.poseAttack() > 0) swing = SWING;
@@ -602,7 +601,7 @@ public class FirstPersonView extends Gizmo {
 		lookOverGrass(level);
 
 		//everything that uses the tile sheet of this region
-		begin(TextureCache.get(level.tilesTex()));
+		begin(tileSheet = TextureCache.get(level.tilesTex()));
 		for (int y = y0; y <= y1; y++){
 			for (int x = x0; x <= x1; x++){
 				int c = x + y*w;
@@ -689,6 +688,9 @@ public class FirstPersonView extends Gizmo {
 					if (m.alignment != Char.Alignment.NEUTRAL) marks(m, v);
 				} else if (ghostly(m.sprite)){
 					ghosts.add(m);
+				} else if (m instanceof Piranha && level.water[m.pos]){
+					piranha(m.sprite, v);
+					marks(m, v);
 				} else {
 					creature(m.sprite, v, m.flying, 0);
 					marks(m, v);
@@ -768,6 +770,7 @@ public class FirstPersonView extends Gizmo {
 	}
 
 	private int texW, texH;
+	private SmartTexture tileSheet;
 
 	//selects one 16x16 tile of the bound sheet, inset slightly so neighbours do not bleed in
 	private void tile( int index ){
@@ -1075,11 +1078,14 @@ public class FirstPersonView extends Gizmo {
 		boolean n = !wall(level, x, y-1), e = !wall(level, x+1, y), s = !wall(level, x, y+1), wt = !wall(level, x-1, y);
 		float nw = n && wt ? BEVEL : 0, ne = n && e ? BEVEL : 0, se = s && e ? BEVEL : 0, sw = s && wt ? BEVEL : 0;
 
+		//only walls of stone have bricks to raise
+		boolean stone = t == Terrain.WALL || t == Terrain.WALL_DECO || t == Terrain.SECRET_DOOR;
+
 		//each face runs from the viewer's left to their right
-		if (n)  wallFace(face, plain, x+1-ne, y, x+nw, y, ne, 1-nw, 1f);
-		if (e)  wallFace(face, plain, x+1, y+1-se, x+1, y+ne, se, 1-ne, 0.8f);
-		if (s)  wallFace(face, plain, x+sw, y+1, x+1-se, y+1, sw, 1-se, 1f);
-		if (wt) wallFace(face, plain, x, y+nw, x, y+1-sw, nw, 1-sw, 0.8f);
+		if (n)  wallFace(face, plain, x+1-ne, y, x+nw, y, ne, 1-nw, 1f, c*4, stone);
+		if (e)  wallFace(face, plain, x+1, y+1-se, x+1, y+ne, se, 1-ne, 0.8f, c*4+1, stone);
+		if (s)  wallFace(face, plain, x+sw, y+1, x+1-se, y+1, sw, 1-se, 1f, c*4+2, stone);
+		if (wt) wallFace(face, plain, x, y+nw, x, y+1-sw, nw, 1-sw, 0.8f, c*4+3, stone);
 
 		if (nw > 0) corner(c, plain, x, y+nw, x+nw, y, x, y);
 		if (ne > 0) corner(c, plain, x+1-ne, y, x+1, y+ne, x+1, y);
@@ -1087,8 +1093,99 @@ public class FirstPersonView extends Gizmo {
 		if (sw > 0) corner(c, plain, x+sw, y+1, x, y+1-sw, x, y+1);
 	}
 
+	//---- bricks that stand out of the wall, found in the picture of the wall itself ----
+
+	private static final float RELIEF_NEAR = 11f;
+	private static final float[] OUT = {0.014f, 0.014f, 0.014f, 0.024f, 0.024f, 0.038f};
+	//each brick as rectangles {left, top, right, bottom, number of the brick}, per sheet and tile
+	private final HashMap<String, ArrayList<int[]>> bricks = new HashMap<>();
+
+	private ArrayList<int[]> bricks( SmartTexture tx, int index ){
+		String key = System.identityHashCode(tx) + " " + index;
+		ArrayList<int[]> found = bricks.get(key);
+		if (found != null) return found;
+		bricks.put(key, found = new ArrayList<>());
+		int left = index % (tx.width/16) * 16, top = index / (tx.width/16) * 16;
+		int[] light = new int[256];
+		int sum = 0;
+		for (int i = 0; i < 256; i++){
+			int p = tx.getPixel(left + i%16, top + i/16);
+			light[i] = (((p >> 16) & 0xFF)*3 + ((p >> 8) & 0xFF)*6 + (p & 0xFF)) / 10;
+			sum += light[i];
+		}
+		//the mortar is what is clearly darker than the rest
+		int[] brick = new int[256];
+		int[] queue = new int[256];
+		int count = 0;
+		for (int i = 0; i < 256; i++){
+			if (brick[i] != 0 || light[i] < sum/256*0.72f) continue;
+			brick[i] = ++count;
+			queue[0] = i;
+			for (int head = 0, end = 1; head < end; head++){
+				int c = queue[head];
+				int[] near = {c%16 == 0 ? -1 : c-1, c%16 == 15 ? -1 : c+1, c-16, c+16};
+				for (int o : near) if (o >= 0 && o < 256 && brick[o] == 0 && light[o] >= sum/256*0.72f){
+					brick[o] = count;
+					queue[end++] = o;
+				}
+			}
+		}
+		boolean[] used = new boolean[256];
+		for (int j = 0; j < 16; j++) for (int i = 0; i < 16; i++){
+			int b = brick[i + j*16];
+			if (b == 0 || used[i + j*16]) continue;
+			int i1 = i + 1, j1 = j + 1;
+			while (i1 < 16 && brick[i1 + j*16] == b && !used[i1 + j*16]) i1++;
+			grow: while (j1 < 16){
+				for (int k = i; k < i1; k++) if (brick[k + j1*16] != b || used[k + j1*16]) break grow;
+				j1++;
+			}
+			for (int y = j; y < j1; y++) for (int x = i; x < i1; x++) used[x + y*16] = true;
+			found.add(new int[]{i, j, i1, j1, b});
+		}
+		return found;
+	}
+
+	//Raises the bricks of the selected tile out of a face that runs from a to b and shows the columns
+	//from..to (as parts of the tile) and the rows row0..16, between the heights bottom and top.
+	private void relief( int index, int seed, float ax, float az, float bx, float bz, float from, float to,
+	                     float row0, float bottom, float top, float shade ){
+		float dx = (bx - ax), dz = (bz - az), len = (float)Math.hypot(dx, dz);
+		float mx = (ax + bx)/2f - eyeX, mz = (az + bz)/2f - eyeY;
+		if (len <= 0 || mx*mx + mz*mz > RELIEF_NEAR*RELIEF_NEAR) return;
+		//out of the wall, towards whoever looks at it
+		float nx = -dz/len, nz = dx/len;
+		if (nx*mx + nz*mz > 0) return;
+		if (r.getNumVertices() > 300000){
+			r.end();
+			r.begin(proj, GL20.GL_TRIANGLES);
+		}
+		tile(index);
+		float du = u1 - u0, dv = v1 - v0;
+		for (int[] b : bricks(tileSheet, index)){
+			//at a cut corner the bricks end well before it, or they would stand off it as loose plates
+			float l = Math.max(from > 0 ? from + 0.16f : from, b[0]/16f), rt = Math.min(to < 1 ? to - 0.16f : to, b[2]/16f);
+			float t = Math.max(row0, b[1]), lo = b[3];
+			//a sliver left over from a clipped brick would stick out like a fin
+			if (rt - l < Math.min(2.5f, b[2] - b[0])/16f || t >= lo) continue;
+			float out = OUT[Math.floorMod((seed*31 + b[4])*0x9E3779B1, 1 << 30) % OUT.length];
+			float sl = (l - from)/(to - from), sr = (rt - from)/(to - from);
+			float x0 = ax + dx*sl, z0 = az + dz*sl, x1 = ax + dx*sr, z1 = az + dz*sr;
+			float high = top - (t - row0)/(16 - row0)*(top - bottom), low = top - (lo - row0)/(16 - row0)*(top - bottom);
+			float ua = u0 + du*l, ub = u0 + du*rt, va = v0 + dv*t/16f, vb = v0 + dv*lo/16f;
+			float ox = nx*out, oz = nz*out;
+			wallQuad(x0+ox, z0+oz, x1+ox, z1+oz, low, high, ua, ub, vb, va, shade*0.9f, shade*1.05f);
+			//its edges: lit from above, shadow below
+			quad(x0, high, z0,  x1, high, z1,  x1+ox, high, z1+oz,  x0+ox, high, z0+oz,  ua, va, ub, va + dv*0.05f, shade*1.2f, shade*1.2f);
+			quad(x0, low, z0,  x1, low, z1,  x1+ox, low, z1+oz,  x0+ox, low, z0+oz,  ua, vb - dv*0.05f, ub, vb, shade*0.4f, shade*0.4f);
+			wallQuad(x0, z0, x0+ox, z0+oz, low, high, ua, ua + du*0.05f, vb, va, shade*0.6f, shade*0.7f);
+			wallQuad(x1, z1, x1+ox, z1+oz, low, high, ub - du*0.05f, ub, vb, va, shade*0.6f, shade*0.7f);
+		}
+	}
+
 	//one side of a wall: the tile on the lower part, plain wall above it up to the ceiling
-	private void wallFace( int face, int plain, float ax, float az, float bx, float bz, float ua, float ub, float side ){
+	private void wallFace( int face, int plain, float ax, float az, float bx, float bz, float ua, float ub, float side,
+	                       int seed, boolean stone ){
 		tile(face);
 		float full = u1 - u0;
 		//ua and ub keep the texture in place when the face is shortened by a cut corner
@@ -1097,6 +1194,10 @@ public class FirstPersonView extends Gizmo {
 		tile(plain);
 		fu0 = u0 + full*ua; fu1 = u0 + full*ub;
 		wallQuad(ax, az, bx, bz, TILE_H, WALL_H, fu0, fu1, v1, v1 - (v1 - v0)*BAND, side, side*0.55f);
+		if (stone){
+			relief(face, seed, ax, az, bx, bz, ua, ub, 0, 0, TILE_H, side*0.92f);
+			relief(plain, seed + 7, ax, az, bx, bz, ua, ub, 16 - 16*BAND, TILE_H, WALL_H, side*0.75f);
+		}
 	}
 
 	//the diagonal face of a cut corner, plus the bits of floor and ceiling it uncovers
@@ -1105,10 +1206,13 @@ public class FirstPersonView extends Gizmo {
 		float cut = u0 + (u1 - u0)*0.25f;
 		wallQuad(ax, az, bx, bz, 0, TILE_H, u0, cut, v1, v0, 0.72f, 0.9f);
 		wallQuad(ax, az, bx, bz, TILE_H, WALL_H, u0, cut, v1, v1 - (v1 - v0)*BAND, 0.9f, 0.5f);
+		//floor and ceiling: the piece of the large floor tile that belongs there, at the same scale as beside it
 		tile(visual(DungeonTileSheet.FLOOR, c));
-		float m = (u0 + u1)/2;
-		vertex(ax, 0, az, u0, v0, 0.8f); vertex(bx, 0, bz, u1, v0, 0.8f); vertex(cx, 0, cz, m, v1, 0.8f);
-		vertex(ax, WALL_H, az, u0, v0, 0.4f); vertex(bx, WALL_H, bz, u1, v0, 0.4f); vertex(cx, WALL_H, cz, m, v1, 0.4f);
+		int w = Dungeon.level.width();
+		float x = c % w, z = c / w, du = u1 - u0, dv = v1 - v0;
+		float[][] points = {{ax, az}, {bx, bz}, {cx, cz}};
+		for (float[] p : points) vertex(p[0], 0, p[1], u0 + du*(p[0] - x), v0 + dv*(p[1] - z), 1f);
+		for (float[] p : points) vertex(p[0], WALL_H, p[1], u0 + du*(p[0] - x), v0 + dv*(p[1] - z), 0.4f);
 	}
 
 	private void door( Level level, int c, int x, int y, int t ){
@@ -1280,7 +1384,11 @@ public class FirstPersonView extends Gizmo {
 		if (diff > Math.PI) diff -= 2*Math.PI;
 		if (diff < -Math.PI) diff += 2*Math.PI;
 		v.yaw += diff * Math.min(1f, dt * 8f);
-		if (m.HP < v.hp) v.hurt = 0.25f;
+		if (m.HP < v.hp){
+			v.hurt = 0.25f;
+			//hit from afar, by a throw or a wand
+			if (m.alignment == Char.Alignment.ENEMY && Dungeon.level.heroFOV[m.pos]) FirstPersonFoe.show(m, false);
+		}
 		v.hp = m.HP;
 		if (v.hurt > 0) v.hurt -= Game.elapsed;
 	}
@@ -1296,6 +1404,39 @@ public class FirstPersonView extends Gizmo {
 		if (v.hurt > 0) { tg = 0.4f; tb = 0.4f; }
 		picture(skin != null ? skin : s.texture, s.pose(v.moving, time), x, bob - gone*0.8f, z, cos, sin);
 		tr = tg = tb = 1f;
+	}
+
+	private void piranha( CharSprite s, Vis v ){
+		if (s.texture == null) return;
+		//the dark shape under the surface
+		Gdx.gl.glEnable(GL20.GL_BLEND);
+		Gdx.gl.glBlendColor(0, 0, 0, 0.6f);
+		Gdx.gl.glBlendFunc(GL20.GL_CONSTANT_ALPHA, GL20.GL_ONE_MINUS_CONSTANT_ALPHA);
+		Gdx.gl.glDepthMask(false);
+		float full = light;
+		light = 1f;
+		tr = tg = tb = 0.03f;
+		begin(TextureCache.createSolid(0xFFFFFFFF));
+		float y = -0.052f;
+		for (int i = 0; i < 16; i++){
+			double a = i*Math.PI/8, b = (i + 1)*Math.PI/8;
+			vertex(v.x, y, v.z, 0, 0, 1f);
+			vertex(v.x + 0.46f*(float)Math.cos(a), y, v.z + 0.46f*(float)Math.sin(a), 0, 0, 1f);
+			vertex(v.x + 0.46f*(float)Math.cos(b), y, v.z + 0.46f*(float)Math.sin(b), 0, 0, 1f);
+		}
+		end();
+		tr = tg = tb = 1f;
+		light = full;
+		Gdx.gl.glDepthMask(true);
+		Gdx.gl.glDisable(GL20.GL_BLEND);
+		//sunk to the middle: the water hides the rest
+		//Its standing frames are only a faint shadow, so the fish of its leap is shown, half out of the water
+		//(frame 7: seen from the side). Attacking and dying play as they do.
+		RectF f = s.pose(false, time);
+		if (f.left*s.texture.width < 36) f = s.texture.uvRectBySize(7*12, 0, 12, 16);
+		//picture() keeps the empty rows under a figure (8 of them in this frame), so they are taken off again
+		float sunk = -0.27f - 8*PX + 0.05f*(float)Math.sin(time*3f + v.x*2f);
+		picture(s.texture, f, v.x, sunk, v.z, (float)Math.cos(v.yaw), (float)Math.sin(v.yaw));
 	}
 
 	static boolean ghostly( CharSprite s ){
@@ -1712,6 +1853,9 @@ public class FirstPersonView extends Gizmo {
 	private RenderedTextBlock mapHint;
 	private String mapHintText;
 
+	private RenderedTextBlock testHint;
+	private final FirstPersonFoe foeBar = new FirstPersonFoe();
+
 	private void overlay(){
 		Camera ui = PixelScene.uiCamera;
 		if (ui == null) return;
@@ -1761,6 +1905,19 @@ public class FirstPersonView extends Gizmo {
 		}
 		fps.setPos((ui.width - fps.width())/2f, 2);
 		fps.draw();
+
+		foeBar.draw(ui);
+
+		if (Dungeon.testMode){
+			if (testHint == null){
+				testHint = PixelScene.renderTextBlock(7);
+				testHint.hardlight(0x88FF88);
+				testHint.camera = ui;
+				testHint.text("TRYB TESTOWY  [F1]");
+			}
+			testHint.setPos((ui.width - testHint.width())/2f, ui.height*0.74f);
+			testHint.draw();
+		}
 
 		for (Status s : STATUSES){
 			s.age += Game.elapsed;
