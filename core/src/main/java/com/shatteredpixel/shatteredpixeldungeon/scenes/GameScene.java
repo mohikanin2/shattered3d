@@ -1623,6 +1623,16 @@ public class GameScene extends PixelScene {
 		}
 	}
 	
+	//used by FirstPersonDebug
+	static boolean examining(){
+		return scene != null && scene.toolbar != null && scene.toolbar.examining;
+	}
+
+	//used by FirstPersonDebug: the backpack as a window or as the side pane
+	static boolean backpackShown(){
+		return interfaceBlockingHero() || (scene != null && scene.inventory != null && scene.inventory.visible);
+	}
+
 	static boolean needsCursor(){
 		return interfaceBlockingHero() || Dungeon.hero == null || !Dungeon.hero.isAlive()
 				|| (scene != null && scene.inventory != null && scene.inventory.visible);

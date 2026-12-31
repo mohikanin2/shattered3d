@@ -29,6 +29,7 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.Char;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
 import com.shatteredpixel.shatteredpixeldungeon.items.Heap;
 import com.shatteredpixel.shatteredpixeldungeon.tiles.DungeonTilemap;
+import com.shatteredpixel.shatteredpixeldungeon.ui.Toolbar;
 import com.watabou.input.ControllerHandler;
 import com.watabou.input.GameAction;
 import com.watabou.input.KeyBindings;
@@ -90,6 +91,8 @@ public class CellSelector extends ScrollArea {
 			//first person: a click acts on the square under the mouse pointer
 			if (Dungeon.hero != null) {
 				if (FirstPersonView.mapClick(event.current.x, event.current.y)) return;
+				//the held button already attacked, its release must not add one more hit
+				if (event.button == PointerEvent.LEFT && heldAttacks) return;
 				if (!Dungeon.hero.ready) {
 					GameScene.cancel();
 					return;
@@ -101,6 +104,8 @@ public class CellSelector extends ScrollArea {
 					return;
 				}
 				if (cell != -1) {
+					//throwing and wands still work from afar
+					if (!aiming && FirstPersonView.outOfReach(cell)) return;
 					if (!aiming) FirstPersonView.clicked();
 					select(cell, event.button);
 				}
@@ -286,11 +291,51 @@ public class CellSelector extends ScrollArea {
 		}
 	}
 	
+	//A short tap of the key that walks back uses the magnifier, holding it walks.
+	//Only while the magnifier has no key of its own.
+	private static final float TAP = 0.18f;
+	private int tapKey = -1;
+	private float tapTime;
+
+	//holding the button on an enemy in reach keeps attacking
+	private static final float REPEAT_AFTER = 0.35f;
+	private float buttonTime;
+	private boolean heldAttacks;
+
+	private void holdAttack(){
+		if (!Cursor.isCursorCaptured() || !(Gdx.input.isButtonPressed(Input.Buttons.LEFT) || FirstPersonDebug.holding)){
+			//one frame late, so the click of this release still sees heldAttacks
+			if (buttonTime == 0) heldAttacks = false;
+			buttonTime = 0;
+			return;
+		}
+		if (buttonTime == 0) heldAttacks = false;
+		buttonTime += Game.elapsed;
+		if (buttonTime < REPEAT_AFTER || Dungeon.hero == null || !Dungeon.hero.ready || GameScene.aiming(listener)) return;
+		int cell = FirstPersonView.pick(Game.width/2f, Game.height/2f, false);
+		Char ch = cell == -1 ? null : Actor.findChar(cell);
+		if (ch != null && ch.alignment == Char.Alignment.ENEMY && !FirstPersonView.outOfReach(cell)){
+			heldAttacks = true;
+			FirstPersonView.clicked();
+			select(cell, PointerEvent.LEFT);
+		}
+	}
+
 	private Signal.Listener<KeyEvent> keyListener = new Signal.Listener<KeyEvent>() {
 		@Override
 		public boolean onSignal(KeyEvent event) {
 			GameAction action = KeyBindings.getActionForKey( event );
+			if (event.pressed && (action == SPDAction.MAP
+					|| (action == SPDAction.BACK && FirstPersonView.mapOpen()))){
+				if (FirstPersonView.mapOpen() || !GameScene.interfaceBlockingHero()) FirstPersonView.toggleMap();
+				return true;
+			}
 			if (!event.pressed){
+
+				if (tapKey == event.code){
+					tapKey = -1;
+					if (tapTime < TAP) Toolbar.useMagnifier();
+				}
 
 				if (action == SPDAction.ZOOM_IN){
 					zoom( camera.zoom+1 );
@@ -336,6 +381,11 @@ public class CellSelector extends ScrollArea {
 			} else if (!directionFromAction(action).isZero()) {
 
 				Dungeon.hero.resting = false;
+				if (action == SPDAction.S && KeyBindings.getKeyboardKeysForAction(SPDAction.EXAMINE).isEmpty()
+						&& event.code != Input.Keys.DOWN && event.code != Input.Keys.NUMPAD_2){
+					tapKey = event.code;
+					tapTime = 0;
+				}
 				if (heldAction1 == SPDAction.NONE){
 					heldAction1 = action;
 					heldDelay = initialDelay();
@@ -374,10 +424,16 @@ public class CellSelector extends ScrollArea {
 			Cursor.captureCursor(look);
 		}
 
+		FirstPersonView.aiming = GameScene.aiming(listener);
+		holdAttack();
+		if (tapKey != -1) tapTime += Game.elapsed;
+
 		leftStickAction = actionFromStick(ControllerHandler.leftStickPosition.x,
 				ControllerHandler.leftStickPosition.y);
 
 		if (GameScene.interfaceBlockingHero()){
+			//keys held while a window opened do not go on walking after it
+			resetKeyHold();
 			FirstPersonView.control(0, 0, 0);
 			return;
 		}
@@ -385,7 +441,7 @@ public class CellSelector extends ScrollArea {
 		float forward = 0, side = 0, turn = 0;
 		for (GameAction a : new GameAction[]{heldAction1, heldAction2, heldAction3, leftStickAction}){
 			if (a == SPDAction.N)                              forward++;
-			else if (a == SPDAction.S)                         forward--;
+			else if (a == SPDAction.S)                         { if (tapKey == -1 || tapTime >= TAP) forward--; }
 			else if (a == SPDAction.W)                         side--;
 			else if (a == SPDAction.E)                         side++;
 			else if (a == SPDAction.NW || a == SPDAction.SW)   turn--;
@@ -437,6 +493,7 @@ public class CellSelector extends ScrollArea {
 	
 	public void resetKeyHold(){
 		heldAction1 = heldAction2 = heldAction3 = SPDAction.NONE;
+		tapKey = -1;
 	}
 	
 	public void cancel() {

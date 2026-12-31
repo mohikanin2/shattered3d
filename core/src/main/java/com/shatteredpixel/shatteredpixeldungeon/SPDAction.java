@@ -74,6 +74,7 @@ public class SPDAction extends GameAction {
 	public static final GameAction BAG_5        = new SPDAction("bag_5");
 
 	public static final GameAction EXAMINE      = new SPDAction("examine");
+	public static final GameAction MAP          = new SPDAction("map");
 	public static final GameAction WAIT         = new SPDAction("wait");
 	public static final GameAction REST         = new SPDAction("rest");
 
@@ -116,6 +117,8 @@ public class SPDAction extends GameAction {
 		defaultBindings.put( Input.Keys.NUMPAD_3,       SPDAction.SE );
 		defaultBindings.put( Input.Keys.NUMPAD_5,       SPDAction.WAIT_OR_PICKUP );
 
+		//E is the backpack and M the map. The magnifier has no key of its own: a tap of S, see CellSelector
+		defaultBindings.put( Input.Keys.E,              SPDAction.INVENTORY );
 		defaultBindings.put( Input.Keys.F,              SPDAction.INVENTORY );
 		defaultBindings.put( Input.Keys.I,              SPDAction.INVENTORY );
 		defaultBindings.put( Input.Keys.NUM_1,          SPDAction.QUICKSLOT_1 );
@@ -131,7 +134,7 @@ public class SPDAction extends GameAction {
 		defaultBindings.put( Input.Keys.F4,             SPDAction.BAG_4 );
 		defaultBindings.put( Input.Keys.F5,             SPDAction.BAG_5 );
 
-		defaultBindings.put( Input.Keys.E,              SPDAction.EXAMINE );
+		defaultBindings.put( Input.Keys.M,              SPDAction.MAP );
 		defaultBindings.put( Input.Keys.Z,              SPDAction.REST );
 
 		defaultBindings.put( Input.Keys.Q,              SPDAction.TAG_ATTACK );

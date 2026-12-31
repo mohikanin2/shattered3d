@@ -877,6 +877,8 @@ public class Hero extends Char {
 			return false;
 		}
 		
+		if (pos != enteredPos && autoPickUp()) return false;
+
 		boolean actResult;
 		if (curAction == null) {
 			
@@ -1122,6 +1124,28 @@ public class Hero extends Char {
 	//used to keep track if the wait/pickup action was used
 	// so that the hero spends a turn even if the fail to pick up an item
 	public boolean waitOrPickup = false;
+
+	private int enteredPos = -1;
+
+	//Stepping onto a loose item picks it up without ending the walk. Chests and shop goods stay.
+	//true: the turn went on picking up
+	private boolean autoPickUp(){
+		enteredPos = pos;
+		Heap heap = Dungeon.level.heaps.get( pos );
+		if (heap == null || heap.type != Heap.Type.HEAP) return false;
+
+		HeroAction walking = curAction;
+		Item item = heap.peek();
+		ready = false;
+		actPickUp( new HeroAction.PickUp( pos ) );
+		Heap left = Dungeon.level.heaps.get( pos );
+		if (left == null || left.peek() != item){
+			curAction = walking;
+			//the next item of the pile, on the next turn
+			if (left != null) enteredPos = -1;
+		}
+		return true;
+	}
 
 	private boolean actPickUp( HeroAction.PickUp action ) {
 		int dst = action.dst;

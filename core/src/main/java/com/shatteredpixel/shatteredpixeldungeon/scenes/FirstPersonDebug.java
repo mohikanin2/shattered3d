@@ -168,6 +168,14 @@ class FirstPersonDebug {
 		Level l = Dungeon.level;
 		int w = l.width(), pos = Dungeon.hero.pos;
 		wait += Game.elapsed;
+		if (clickNext){
+			//a real click, where the crosshair is
+			clickNext = false;
+			int x = Game.width/2, y = Game.height/2;
+			com.watabou.input.PointerEvent.addPointerEvent(new com.watabou.input.PointerEvent(x, y, 0, com.watabou.input.PointerEvent.Type.DOWN, com.watabou.input.PointerEvent.LEFT));
+			com.watabou.input.PointerEvent.addPointerEvent(new com.watabou.input.PointerEvent(x, y, 0, com.watabou.input.PointerEvent.Type.UP, com.watabou.input.PointerEvent.LEFT));
+			return;
+		}
 		if (stage >= 8) { more(); return; }
 		switch (stage){
 			case 0:
@@ -261,6 +269,27 @@ class FirstPersonDebug {
 				float[] q = FirstPersonView.onScreen(rat.pos % w + 0.5f, 0.2f, rat.pos / w + 0.5f);
 				int cell = FirstPersonView.pick(q[0], q[1], false);
 				if (cell != rat.pos) { System.out.println("FPTEST info cell " + cell + " hero " + pos + " rat " + rat.pos + " w " + w + " fov " + l.heroFOV[rat.pos] + " shown " + rat.sprite.visible + " screen " + q[0] + "," + q[1] + " terrain " + (cell < 0 ? -1 : l.map[cell])); shot("rat"); check("pointer over the rat gives its square", false); end(); return; }
+				if (!l.adjacent(pos, rat.pos) && startPos != -1){
+					check("an enemy out of reach: grey crosshair", FirstPersonView.crosshairColor(cell) == 0x888888);
+					FirstPersonView.aimCentre(rat.pos % w + 0.5f, 0.2f, rat.pos / w + 0.5f);
+					startPos = -1;
+					ratPos = pos;
+					wait = -1f;
+					clickNext = true;
+					return;
+				}
+				if (startPos == -1 && !l.adjacent(pos, rat.pos)){
+					check("a click on it does not walk up to it", pos == ratPos);
+					int near = -1;
+					for (int d : new int[]{-1, 1, -w, w}) if (free(l, pos + d)) near = pos + d;
+					if (near == -1) { check("room next to the hero", false); end(); return; }
+					rat.pos = near;
+					rat.sprite.place(near);
+					Dungeon.observe();
+					wait = 0;
+					return;
+				}
+				if (l.adjacent(pos, rat.pos) && startHP == 0) check("an enemy in reach: red crosshair", FirstPersonView.crosshairColor(cell) == 0xFF3333);
 				if (l.adjacent(pos, rat.pos) && startHP == 0) { startHP = rat.HP; shot("fight"); }
 				if (rat.HP < 40) {
 					check("a click on the rat hits it", true);
@@ -276,12 +305,37 @@ class FirstPersonDebug {
 		}
 	}
 
+	//a free square next to the hero with another free one behind it
+	private static int straight( Level l, int pos ){
+		int w = l.width();
+		for (int d : new int[]{-1, 1, -w, w}) if (free(l, pos + d) && free(l, pos + 2*d)) return pos + d;
+		return -1;
+	}
+
+	//the crosshair this far to the side of the rat
+	private static void aside( float by ){
+		int w = Dungeon.level.width();
+		float x = rat.pos % w + 0.5f, z = rat.pos / w + 0.5f;
+		float[] e = FirstPersonView.eye();
+		float len = (float)Math.hypot(x - e[0], z - e[1]);
+		FirstPersonView.aimCentre(x - (z - e[1])/len*by, 0.4f, z + (x - e[0])/len*by);
+	}
+
+	//pressed and released at once
+	private static void key( int code ){
+		com.watabou.input.KeyEvent.addKeyEvent(new com.watabou.input.KeyEvent(code, true));
+		com.watabou.input.KeyEvent.addKeyEvent(new com.watabou.input.KeyEvent(code, false));
+	}
+
 	private static void space(){
 		com.watabou.input.KeyEvent.addKeyEvent(new com.watabou.input.KeyEvent(com.badlogic.gdx.Input.Keys.SPACE, true));
 		com.watabou.input.KeyEvent.addKeyEvent(new com.watabou.input.KeyEvent(com.badlogic.gdx.Input.Keys.SPACE, false));
 	}
 
 	private static int thing = -1;
+	private static boolean clickNext, packShown;
+	private static float turns;
+	static boolean holding;
 
 	private static void more(){
 		Level l = Dungeon.level;
@@ -300,14 +354,22 @@ class FirstPersonDebug {
 				if (wait < 0.5f) return;
 				float[] q = FirstPersonView.onScreen(thing % w + 0.5f, 0.45f, thing / w + 0.5f);
 				check("pointing at the top of an item gives its square", FirstPersonView.pick(q[0], q[1], false) == thing);
+				check("an item: yellow crosshair", FirstPersonView.crosshairColor(thing) == 0xFFDD33);
 				next(); break;
 			}
 			case 10:
 				if (pos != thing && wait < 1f) { FirstPersonView.control(1, 0, 0); return; }
 				if (wait < 1.5f) return;
-				check("walking with the keys picks nothing up", pos == thing && l.heaps.get(thing) != null);
-				space(); next(); break;
+				check("walking onto an item picks it up", pos == thing && l.heaps.get(thing) == null);
+				l.drop(new com.shatteredpixel.shatteredpixeldungeon.items.Gold(3), pos);
+				next(); break;
 			case 11:
+				if (wait < 0.5f) return;
+				if (clicks != -1) {
+					check("an item dropped underfoot stays", l.heaps.get(pos) != null);
+					space(); clicks = -1; wait = 0;
+					return;
+				}
 				if (wait < 1.5f) return;
 				check("space picks the item up", l.heaps.get(thing) == null);
 				thing = -1;
@@ -361,6 +423,140 @@ class FirstPersonDebug {
 			case 17:
 				if (wait < 4f) return;
 				check("space takes the stairs, floor " + Dungeon.depth, Dungeon.depth == 2);
+				next(); break;
+			case 18:
+				if (wait < 2f || !Dungeon.hero.ready) return;
+				key(com.badlogic.gdx.Input.Keys.M);
+				next(); break;
+			case 19:
+				if (wait < 0.5f) return;
+				check("M opens the map", FirstPersonView.mapOpen());
+				key(com.badlogic.gdx.Input.Keys.M);
+				next(); break;
+			case 20:
+				if (wait < 0.5f) return;
+				check("M closes the map", !FirstPersonView.mapOpen());
+				startPos = pos;
+				key(com.badlogic.gdx.Input.Keys.S);
+				next(); break;
+			case 21:
+				if (wait < 0.5f) return;
+				check("a tap of S takes the magnifier without a step", pos == startPos && GameScene.examining());
+				key(com.badlogic.gdx.Input.Keys.S);
+				next(); break;
+			case 22:
+				if (wait < 2f || !Dungeon.hero.ready) return;
+				check("a second tap searches and puts it away", !GameScene.examining());
+				packShown = GameScene.backpackShown();
+				key(com.badlogic.gdx.Input.Keys.E);
+				next(); break;
+			case 23:
+				if (wait < 0.5f) return;
+				check("E opens or hides the backpack", GameScene.backpackShown() != packShown);
+				shot("pack");
+				key(com.badlogic.gdx.Input.Keys.E);
+				next(); break;
+			case 24: {
+				if (wait < 1f || !Dungeon.hero.ready) return;
+				for (Mob m : l.mobs.toArray(new Mob[0])) { if (m.sprite != null) m.sprite.killAndErase(); m.destroy(); }
+				int near = -1;
+				for (int d : new int[]{-1, 1, -w, w}) if (free(l, pos + d)) near = pos + d;
+				if (near == -1) { check("room for a second rat", false); end(); return; }
+				rat = new Rat();
+				rat.pos = near;
+				rat.state = rat.PASSIVE;
+				rat.HP = rat.HT = 1000;
+				GameScene.add(rat);
+				Dungeon.observe();
+				next(); break;
+			}
+			case 25:
+				if (wait < 1f) { FirstPersonView.aimCentre(rat.pos % w + 0.5f, 0.2f, rat.pos / w + 0.5f); return; }
+				turns = com.shatteredpixel.shatteredpixeldungeon.Statistics.duration + Actor.now();
+				holding = true;
+				next(); break;
+			case 26: {
+				FirstPersonView.aimCentre(rat.pos % w + 0.5f, 0.2f, rat.pos / w + 0.5f);
+				if (wait < 5f) return;
+				holding = false;
+				float spent = com.shatteredpixel.shatteredpixeldungeon.Statistics.duration + Actor.now() - turns;
+				check("holding the button keeps attacking, turns " + spent, spent >= 3);
+				rat.sprite.killAndErase(); rat.destroy();
+				next(); break;
+			}
+			case 27: {
+				if (wait < 1f || !Dungeon.hero.ready) return;
+				int back = -1;
+				for (int d : new int[]{-1, 1, -w, w}) if (free(l, pos + d)) back = pos + d;
+				if (back == -1) { check("room behind the hero", false); end(); return; }
+				//face away from that square
+				int ahead = 2*pos - back;
+				FirstPersonView.aimAt(ahead % w + 0.5f, ahead / w + 0.5f);
+				startPos = pos;
+				com.watabou.input.KeyEvent.addKeyEvent(new com.watabou.input.KeyEvent(com.badlogic.gdx.Input.Keys.S, true));
+				next(); break;
+			}
+			case 28:
+				if (wait < 0.6f) return;
+				com.watabou.input.KeyEvent.addKeyEvent(new com.watabou.input.KeyEvent(com.badlogic.gdx.Input.Keys.S, false));
+				next(); break;
+			case 29:
+				if (wait < 0.5f) return;
+				check("holding S walks back without the magnifier", pos != startPos && !GameScene.examining());
+				next(); break;
+			case 30: {
+				if (wait < 1f || !Dungeon.hero.ready) return;
+				thing = straight(l, pos);
+				if (thing == -1) { check("open floor for the trap", false); end(); return; }
+				rat = new Rat();
+				rat.pos = 2*thing - pos;
+				rat.state = rat.PASSIVE;
+				rat.HP = rat.HT = 1000;
+				GameScene.add(rat);
+				Dungeon.observe();
+				next(); break;
+			}
+			case 31: {
+				if (wait < 1f) { aside(0); return; }
+				check("pointing at a creature gives it", FirstPersonView.pick(Game.width/2f, Game.height/2f, true) == rat.pos);
+				aside(0.66f);
+				next(); break;
+			}
+			case 32:
+				if (wait < 0.3f) return;
+				check("just beside it: a shot goes to it", FirstPersonView.pick(Game.width/2f, Game.height/2f, true) == rat.pos);
+				check("just beside it: a click does not", FirstPersonView.pick(Game.width/2f, Game.height/2f, false) != rat.pos);
+				aside(1.3f);
+				next(); break;
+			case 33:
+				if (wait < 0.3f) return;
+				check("well beside it: the shot goes where pointed", FirstPersonView.pick(Game.width/2f, Game.height/2f, true) != rat.pos);
+				rat.sprite.killAndErase(); rat.destroy();
+				l.setTrap(new com.shatteredpixel.shatteredpixeldungeon.levels.traps.WornDartTrap().reveal(), thing);
+				Level.set(thing, com.shatteredpixel.shatteredpixeldungeon.levels.Terrain.TRAP);
+				FirstPersonView.aimAt(thing % w + 0.5f, thing / w + 0.5f);
+				startPos = pos;
+				next(); break;
+			case 34:
+				if (wait < 0.15f) { FirstPersonView.control(1, 0, 0); return; }
+				if (wait < 1f) return;
+				check("walking goes round a trap", pos != thing && l.traps.get(thing).active);
+				Level.set(thing, com.shatteredpixel.shatteredpixeldungeon.levels.Terrain.EMPTY);
+				l.traps.remove(thing);
+				next(); break;
+			case 35:
+				if (wait < 1f || !Dungeon.hero.ready) return;
+				thing = straight(l, pos);
+				if (thing == -1) { check("open floor for the chasm", false); end(); return; }
+				Level.set(thing, com.shatteredpixel.shatteredpixeldungeon.levels.Terrain.CHASM);
+				Dungeon.observe();
+				FirstPersonView.aimAt(thing % w + 0.5f, thing / w + 0.5f);
+				startPos = pos;
+				next(); break;
+			case 36:
+				if (wait < 1f) { FirstPersonView.control(1, 0, 0); return; }
+				shot("chasm");
+				check("straight at a chasm: the hero stays and is asked", pos == startPos && GameScene.interfaceBlockingHero());
 				end(); break;
 		}
 	}

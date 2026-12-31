@@ -87,6 +87,24 @@ public class Toolbar extends Component {
 		height = btnInventory.height();
 	}
 
+	//first press: look at a square. Second press: search around the hero
+	private void magnifier(){
+		if (Dungeon.hero != null && Dungeon.hero.ready) {
+			if (!examining && !GameScene.cancel()) {
+				GameScene.selectCell(informer);
+				examining = true;
+			} else if (examining) {
+				informer.onSelect(null);
+				Dungeon.hero.search(true);
+			}
+		}
+	}
+
+	//the magnifier button pressed from the keyboard without a key binding
+	public static void useMagnifier(){
+		if (instance != null) instance.magnifier();
+	}
+
 	@Override
 	public synchronized void destroy() {
 		super.destroy();
@@ -288,15 +306,7 @@ public class Toolbar extends Component {
 		add(btnSearch = new Tool(44, 0, 20, 26) {
 			@Override
 			protected void onClick() {
-				if (Dungeon.hero != null && Dungeon.hero.ready) {
-					if (!examining && !GameScene.cancel()) {
-						GameScene.selectCell(informer);
-						examining = true;
-					} else if (examining) {
-						informer.onSelect(null);
-						Dungeon.hero.search(true);
-					}
-				}
+				magnifier();
 			}
 			
 			@Override
