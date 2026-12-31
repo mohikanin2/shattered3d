@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Grafika Shattered3D</title>
+<style>
+body{margin:0;padding:16px 16px 340px;background:#1d1b19;color:#eee;font:16px system-ui,sans-serif}
+h1{margin:0 0 4px}h2{margin:28px 0 10px}
+nav a{color:#ffd45a;margin-right:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
+.grid.wide{grid-template-columns:repeat(auto-fill,minmax(min(520px,100%),1fr))}
+.card{background:#2c2926;border:2px solid transparent;border-radius:10px;padding:10px}
+.card.good{border-color:#4caf50}.card.bad{border-color:#e05a47}
+.card img{width:100%;aspect-ratio:1;object-fit:contain;image-rendering:pixelated;background:#4a4641;border-radius:6px}
+.wide .card img{aspect-ratio:16/9}
+.name{font-weight:600;margin:6px 0}
+button{font:inherit;cursor:pointer;border:0;border-radius:6px;padding:7px 12px;background:#45413c;color:#eee}
+.good .yes{background:#4caf50}.bad .no{background:#e05a47}
+textarea{box-sizing:border-box;width:100%;margin-top:6px;font:14px system-ui,sans-serif;background:#1d1b19;color:#eee;border:1px solid #555;border-radius:6px;padding:6px}
+footer{position:fixed;left:0;right:0;bottom:0;background:#141312;border-top:2px solid #ffd45a;padding:10px 16px}
+#copy{background:#ffd45a;color:#111;font-weight:700}
+#status{margin-left:10px}
+</style>
+</head>
+<body>
+<h1>Grafika Shattered3D</h1>
+<p>Kliknij „Podoba” albo „Nie podoba”, dopisz co zmienić, a na dole skopiuj prompt i wklej go do Claude.</p>
+<nav id="nav"></nav>
+<main id="main"></main>
+<footer>
+<textarea id="general" rows="2" placeholder="Uwagi ogólne (ściany, światło, ręka, mapa...)"></textarea>
+<div style="margin-top:6px"><button id="copy">Kopiuj prompt dla Claude</button><span id="status"></span></div>
+<textarea id="prompt" rows="6" readonly hidden></textarea>
+</footer>
+<script>
+const DATA = /*DATA*/[];
+const KEY = 'shattered3d-review';
+let notes = {};
+try { notes = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) {}
+function save(){ try { localStorage.setItem(KEY, JSON.stringify(notes)); } catch (e) {} }
+function el(tag, props, parent){ const e = Object.assign(document.createElement(tag), props); parent.appendChild(e); return e; }
+const main = document.getElementById('main'), nav = document.getElementById('nav');
+DATA.forEach(([title, list], s) => {
+  el('a', {href: '#s' + s, textContent: title + ' (' + list.length + ')'}, nav);
+  el('h2', {id: 's' + s, textContent: title}, main);
+  const grid = el('div', {className: 'grid' + (s === 0 ? ' wide' : '')}, main);
+  list.forEach(it => {
+    const n = notes[it.id] || (notes[it.id] = {vote: '', text: ''});
+    const card = el('div', {}, grid);
+    const paint = () => card.className = 'card ' + n.vote;
+    el('img', {src: 'img/' + it.id + '.png', alt: it.name, loading: 'lazy'}, card);
+    el('div', {className: 'name', textContent: it.name}, card);
+    [['good', 'yes', '👍 Podoba'], ['bad', 'no', '👎 Nie podoba']].forEach(([vote, cls, label]) => {
+      el('button', {className: cls, textContent: label, onclick: () => { n.vote = n.vote === vote ? '' : vote; paint(); save(); }}, card);
+      card.append(' ');
+    });
+    el('textarea', {rows: 2, placeholder: 'Co zmienić?', value: n.text, oninput: e => { n.text = e.target.value; save(); }}, card);
+    paint();
+  });
+});
+const general = document.getElementById('general');
+general.value = notes.general || '';
+general.oninput = () => { notes.general = general.value; save(); };
+
+function build(){
+  const good = [], bad = [], other = [];
+  DATA.forEach(([title, list]) => list.forEach(it => {
+    const n = notes[it.id], text = n.text.trim().replace(/\s+/g, ' ');
+    const line = '- ' + it.name + ' [' + it.id + ']' + (text ? ': ' + text : '');
+    if (n.vote === 'good') good.push(line);
+    else if (n.vote === 'bad') bad.push(line);
+    else if (text) other.push(line);
+  }));
+  const out = ['Popraw grafikę w Shattered3D według mojej oceny ze strony przeglądu. Po poprawkach wydaj nowy build i zaktualizuj stronę.'];
+  if (general.value.trim()) out.push('', 'Uwagi ogólne:', general.value.trim());
+  if (bad.length) out.push('', 'NIE podoba mi się (popraw):', ...bad);
+  if (other.length) out.push('', 'Inne uwagi:', ...other);
+  if (good.length) out.push('', 'Podoba mi się (nie zmieniaj):', ...good);
+  return out.join('\n');
+}
+document.getElementById('copy').onclick = async () => {
+  const box = document.getElementById('prompt'), status = document.getElementById('status');
+  box.value = build();
+  box.hidden = false;
+  let ok = false;
+  try { await navigator.clipboard.writeText(box.value); ok = true; }
+  catch (e) { box.focus(); box.select(); try { ok = document.execCommand('copy'); } catch (e2) {} }
+  status.textContent = ok ? 'Skopiowane ✔' : 'Nie udało się skopiować: zaznacz tekst niżej i naciśnij Ctrl+C';
+};
+</script>
+</body>
+</html>

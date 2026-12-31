@@ -28,13 +28,14 @@ class FirstPersonDebug {
 
 	private static final String LIST = System.getenv("SPD_FP_GALLERY");
 	private static final boolean TEST = System.getenv("SPD_FP_TEST") != null;
-	static final boolean ON = LIST != null || TEST;
+	static final boolean ON = LIST != null || TEST || FirstPersonArt.DIR != null;
 
-	static boolean gallery(){ return LIST != null; }
+	static boolean gallery(){ return LIST != null || FirstPersonArt.DIR != null; }
 
 	static void frame( FirstPersonView view ){
 		try {
-			if (LIST != null) sheets(view);
+			if (FirstPersonArt.DIR != null) FirstPersonArt.frame(view);
+			else if (LIST != null) sheets(view);
 			else test();
 		} catch (Exception e) {
 			throw new RuntimeException(e);

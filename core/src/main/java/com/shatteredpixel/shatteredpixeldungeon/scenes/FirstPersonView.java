@@ -35,7 +35,9 @@ import com.watabou.input.KeyBindings;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Actor;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Char;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
+import com.shatteredpixel.shatteredpixeldungeon.items.Gold;
 import com.shatteredpixel.shatteredpixeldungeon.items.Heap;
+import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.Scroll;
 import com.shatteredpixel.shatteredpixeldungeon.items.Item;
 import com.shatteredpixel.shatteredpixeldungeon.items.Waterskin;
 import com.shatteredpixel.shatteredpixeldungeon.items.bombs.Bomb;
@@ -126,8 +128,8 @@ public class FirstPersonView extends Gizmo {
 	private static FirstPersonView inst;
 
 	//state while a cell is being emitted
-	private float light;
-	private float tr = 1f, tg = 1f, tb = 1f;
+	float light;
+	float tr = 1f, tg = 1f, tb = 1f;
 	private float u0, v0, u1, v1;
 	//unit vector pointing to the right of the view, for sprites that face the viewer
 	private float rightX, rightZ;
@@ -135,6 +137,8 @@ public class FirstPersonView extends Gizmo {
 	private static final float WALK = 3.2f;     //tiles per second at normal speed
 	public static final float STEP = 0.22f;     //seconds the hero takes for one square
 	private static final float SWING = 0.3f;
+
+	private final FirstPersonModels models = new FirstPersonModels(this);
 
 	public FirstPersonView(){
 		inst = this;
@@ -370,8 +374,11 @@ public class FirstPersonView extends Gizmo {
 
 	//how high a heap reaches, as it is drawn
 	private static float height( Heap h ){
-		float pixels = h.sprite.frame().height() * h.sprite.texture.height;
-		return h.type == Heap.Type.HEAP || h.type == Heap.Type.FOR_SALE ? 0.15f + pixels*PX*0.65f : 0.05f + pixels*PX*0.9f;
+		if (h.type == Heap.Type.HEAP || h.type == Heap.Type.FOR_SALE){
+			return 0.15f + h.sprite.frame().height() * h.sprite.texture.height * PX*0.65f;
+		}
+		if (h.type == Heap.Type.TOMB) return 0.78f;
+		return h.type == Heap.Type.SKELETON || h.type == Heap.Type.REMAINS ? 0.3f : 0.66f;
 	}
 
 	//hair lines that divide the floor into squares, and the way to a clicked square, slightly whitened
@@ -551,10 +558,9 @@ public class FirstPersonView extends Gizmo {
 
 		for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++){
 			int c = x + y*w, t = level.map[c];
-			if (!known(level, c) || !furnished(t)) continue;
+			if (!known(level, c) || !(furnished(t) || t == Terrain.PEDESTAL || t == Terrain.WELL || t == Terrain.EMPTY_WELL)) continue;
 			light(level, c, x, y);
-			boolean round = t == Terrain.ALCHEMY || t == Terrain.REGION_DECO || t == Terrain.REGION_DECO_ALT;
-			furniture(TextureCache.get(level.tilesTex()), visual(DungeonTileSheet.directFlatVisuals.get(t), c), x + 0.5f, y + 0.5f, round);
+			thing(level, c, x, y, t);
 		}
 
 		//water, drifting slowly
@@ -620,7 +626,7 @@ public class FirstPersonView extends Gizmo {
 			if (m.sprite != null && m.sprite.visible && level.heroFOV[m.pos] && !DYING.contains(m.sprite)){
 				light(level, m.pos, m.pos % w, m.pos / w);
 				if (m instanceof Mimic && m.alignment == Char.Alignment.NEUTRAL){
-					crate(level, m.sprite, m.pos);
+					mimic(level, m);
 				} else {
 					creature(m.sprite, v, m.flying, 0);
 					marks(m, v);
@@ -636,17 +642,7 @@ public class FirstPersonView extends Gizmo {
 		for (Heap h : level.heaps.valueList()){
 			if (h.seen && h.sprite != null && known(level, h.pos)){
 				light(level, h.pos, h.pos % w, h.pos / w);
-				Image img = h.sprite;
-				if (h.type == Heap.Type.HEAP || h.type == Heap.Type.FOR_SALE){
-					float a = time*0.8f + h.pos;
-					upright(h.pos % w + 0.5f, 0.12f, h.pos / w + 0.5f, (float)Math.cos(a), (float)Math.sin(a));
-					item(img, h.peek(), PX*0.65f);
-				} else if (h.type == Heap.Type.SKELETON || h.type == Heap.Type.REMAINS){
-					upright(h.pos % w + 0.5f, 0, h.pos / w + 0.5f, 1, 0);
-					model(img.texture, img.frame(), PX*0.9f, 1.4f);
-				} else {
-					crate(level, img, h.pos);
-				}
+				heap(level, h);
 			}
 		}
 		for (Missile m : MISSILES){
@@ -673,14 +669,14 @@ public class FirstPersonView extends Gizmo {
 		return level.heroFOV[c] || level.visited[c] || level.mapped[c];
 	}
 
-	private void begin( SmartTexture tx ){
+	void begin( SmartTexture tx ){
 		tx.bind();
 		texW = tx.width;
 		texH = tx.height;
 		r.begin(proj, GL20.GL_TRIANGLES);
 	}
 
-	private void end(){
+	void end(){
 		r.end();
 	}
 
@@ -710,6 +706,43 @@ public class FirstPersonView extends Gizmo {
 
 	private static int visual( Integer v, int pos ){
 		return DungeonTileSheet.getVisualWithAlts(v == null ? DungeonTileSheet.FLOOR : v, pos);
+	}
+
+	//what stands on a square and never moves
+	private void thing( Level level, int c, int x, int y, int t ){
+		float cx = x + 0.5f, cz = y + 0.5f;
+		int w = level.width();
+		if (t == Terrain.PEDESTAL)        { models.pedestal(cx, cz); return; }
+		if (t == Terrain.WELL || t == Terrain.EMPTY_WELL) { models.well(cx, cz, t == Terrain.WELL); return; }
+		models.shadow(cx, cz, 0.42f);
+		if (t == Terrain.ALCHEMY)         models.cauldron(cx, cz, time);
+		else if (t == Terrain.BARRICADE){
+			boolean alongX = wall(level, x-1, y) || wall(level, x+1, y);
+			models.barricade(cx, cz, alongX ? 1 : 0, alongX ? 0 : 1);
+		} else if (t == Terrain.STATUE || t == Terrain.STATUE_SP){
+			//faces the open side
+			float cos = 1, sin = 0;
+			if (!level.solid[c + w])      { cos = 1;  sin = 0; }
+			else if (!level.solid[c - w]) { cos = -1; sin = 0; }
+			else if (!level.solid[c + 1]) { cos = 0;  sin = -1; }
+			else if (!level.solid[c - 1]) { cos = 0;  sin = 1; }
+			models.statue(cx, cz, cos, sin, t == Terrain.STATUE_SP ? 0xF0E4C8 : 0xE0E0DC);
+		} else if (t == Terrain.REGION_DECO || t == Terrain.REGION_DECO_ALT){
+			decoration(Math.min(4, (Dungeon.depth-1)/5), cx, cz);
+		} else if (level instanceof MiningLevel && t == Terrain.MINE_CRYSTAL){
+			models.crystals(cx, cz, c);
+		} else if (level instanceof MiningLevel && t == Terrain.MINE_BOULDER){
+			models.boulder(cx, cz, c);
+		}
+	}
+
+	//sewers, prison, caves, city, halls
+	void decoration( int region, float x, float z ){
+		if (region == 0)      models.barrel(x, z);
+		else if (region == 1) models.cage(x, z);
+		else if (region == 2) models.ironBox(x, z);
+		else if (region == 3) models.urn(x, z);
+		else                  models.grave(x, z, 1, 0, 0x8A7878);
 	}
 
 	private static boolean furnished( int t ){
@@ -884,7 +917,7 @@ public class FirstPersonView extends Gizmo {
 		vertex(dx, dy, dz, ua, vb, shadeB);
 	}
 
-	private void vertex( float x, float y, float z, float u, float v, float shade ){
+	void vertex( float x, float y, float z, float u, float v, float shade ){
 		float l = Math.min(1f, light*shade);
 		r.color(l*tr, l*tg, l*tb, 1f);
 		r.texCoord(u, v);
@@ -958,13 +991,23 @@ public class FirstPersonView extends Gizmo {
 		float lunge = 0.35f * (float)Math.sin(Math.PI * s.poseAttack());
 		float bob = v.moving ? 0.05f * Math.abs((float)Math.sin(v.gait)) : 0f;
 		if (flying) bob += 0.25f + 0.05f * (float)Math.sin(time*4f);
-		upright(v.x + cos*lunge, bob - gone*0.8f, v.z + sin*lunge, cos, sin);
-		float roll = v.moving ? 0.07f * (float)Math.sin(v.gait) : 0f;
-		yx = zx*roll + xx*lunge*0.5f;
-		yz = zz*roll + xz*lunge*0.5f;
+		float x = v.x + cos*lunge, z = v.z + sin*lunge;
+		models.shadow(x, z, Math.min(0.45f, s.width()*PX*0.35f));
 		if (v.hurt > 0) { tg = 0.4f; tb = 0.4f; }
-		model(s.texture, s.pose(v.moving, time), PX, FAT);
+		picture(s.texture, s.pose(v.moving, time), x, bob - gone*0.8f, z, cos, sin);
 		tr = tg = tb = 1f;
+	}
+
+	//one frame of a sprite, standing upright and facing the eyes, mirrored to look the way it is heading
+	void picture( SmartTexture tx, RectF f, float x, float y, float z, float cos, float sin ){
+		float dx = x - eyeX, dz = z - eyeY, len = Math.max(0.001f, (float)Math.hypot(dx, dz));
+		float rx = -dz/len, rz = dx/len;
+		float half = f.width()*tx.width*PX/2, high = f.height()*tx.height*PX;
+		boolean mirrored = cos*rx + sin*rz < 0;
+		begin(tx);
+		wallQuad(x - rx*half, z - rz*half, x + rx*half, z + rz*half, y, y + high,
+				mirrored ? f.right : f.left, mirrored ? f.left : f.right, f.bottom, f.top, 1f, 1f);
+		end();
 	}
 
 	//health bar and the asleep / alert / lost signs
@@ -1378,17 +1421,67 @@ public class FirstPersonView extends Gizmo {
 
 	//---- voxel models ----
 
-	//a chest stands with its lock towards an open neighbouring cell
-	private void crate( Level level, Image img, int pos ){
-		int w = level.width(), x = pos % w, y = pos / w;
+	private void heap( Level level, Heap h ){
+		int w = level.width(), pos = h.pos;
+		float x = pos % w + 0.5f, z = pos / w + 0.5f;
+		if (h.type == Heap.Type.HEAP || h.type == Heap.Type.FOR_SALE){
+			loose(h.sprite, h.peek(), x, level.map[pos] == Terrain.PEDESTAL ? 0.28f : 0f, z, pos);
+			return;
+		}
+		//the front looks at an open neighbouring square
 		float cos = 1, sin = 0;
 		if (!level.solid[pos + w])      { cos = 1;  sin = 0; }
 		else if (!level.solid[pos - w]) { cos = -1; sin = 0; }
 		else if (!level.solid[pos + 1]) { cos = 0;  sin = -1; }
 		else if (!level.solid[pos - 1]) { cos = 0;  sin = 1; }
-		upright(x + 0.5f, 0, y + 0.5f, cos, sin);
+		models.shadow(x, z, 0.44f);
+		if (h.type == Heap.Type.TOMB)              models.grave(x, z, cos, sin, 0xC8C8C0);
+		else if (h.type == Heap.Type.SKELETON)     models.bones(x, z, cos, sin, false);
+		else if (h.type == Heap.Type.REMAINS)      models.bones(x, z, cos, sin, true);
+		else models.chest(x, z, cos, sin, h.type == Heap.Type.LOCKED_CHEST ? FirstPersonModels.Chest.GOLDEN
+				: h.type == Heap.Type.CRYSTAL_CHEST ? FirstPersonModels.Chest.CRYSTAL_CHEST : FirstPersonModels.Chest.WOODEN);
+	}
+
+	//an item on the floor. It lies still, turned in a way of its own.
+	void loose( Image img, Item it, float x, float y, float z, int seed ){
+		float a = seed*2.4f;
+		models.shadow(x, z, 0.22f);
+		if (it instanceof Gold)        models.coins(x, y, z, seed);
+		else if (it instanceof Potion) models.potion(x, y, z, colour(img));
+		else if (it instanceof Scroll) models.scroll(x, y, z, (float)Math.cos(a), (float)Math.sin(a));
+		else {
+			upright(x, y + 0.06f, z, (float)Math.cos(a), (float)Math.sin(a));
+			item(img, it, PX*0.65f);
+		}
+	}
+
+	//the strongest colour of an item's picture
+	private int colour( Image img ){
 		RectF f = img.frame();
-		solid(img.texture, f, PX*0.85f, 1f, f.width()*img.texture.width/2f, 0, Shape.CRATE);
+		int left = Math.round(f.left*img.texture.width), top = Math.round(f.top*img.texture.height);
+		int fw = Math.round(f.width()*img.texture.width), fh = Math.round(f.height()*img.texture.height);
+		int best = 0xC0C0C0, score = -1;
+		for (int j = 0; j < fh; j++) for (int i = 0; i < fw; i++){
+			int p = img.texture.getPixel(left + i, top + j);
+			if ((p >>> 24) < 128) continue;
+			int r = (p >> 16) & 0xFF, g = (p >> 8) & 0xFF, b = p & 0xFF;
+			int max = Math.max(r, Math.max(g, b)), v = (max - Math.min(r, Math.min(g, b)))*2 + max;
+			if (v > score){ score = v; best = p & 0xFFFFFF; }
+		}
+		return best;
+	}
+
+	private void mimic( Level level, Mob m ){
+		int w = level.width(), pos = m.pos;
+		float x = pos % w + 0.5f, z = pos / w + 0.5f, cos = 1, sin = 0;
+		if (!level.solid[pos + w])      { cos = 1;  sin = 0; }
+		else if (!level.solid[pos - w]) { cos = -1; sin = 0; }
+		else if (!level.solid[pos + 1]) { cos = 0;  sin = -1; }
+		else if (!level.solid[pos - 1]) { cos = 0;  sin = 1; }
+		models.shadow(x, z, 0.44f);
+		String kind = m.getClass().getSimpleName();
+		models.chest(x, z, cos, sin, kind.startsWith("Golden") ? FirstPersonModels.Chest.GOLDEN
+				: kind.startsWith("Crystal") ? FirstPersonModels.Chest.CRYSTAL_CHEST : FirstPersonModels.Chest.WOODEN);
 	}
 
 	//items lying around or shown in the gallery: vessels are round, books and scrolls thick, the rest rounded
@@ -1595,6 +1688,12 @@ public class FirstPersonView extends Gizmo {
 
 	private void mv( float x, float y, float z, float u, float v, float shade ){
 		vertex(ox + xx*x + yx*y + zx*z, oy + xy*x + yy*y + zy*z, oz + xz*x + yz*y + zz*z, u, v, shade);
+	}
+
+	//for FirstPersonArt: where creature pictures turn to
+	void studioEye( float x, float z ){
+		eyeX = x;
+		eyeY = z;
 	}
 
 	//for FirstPersonDebug: draws with another projection and full light
