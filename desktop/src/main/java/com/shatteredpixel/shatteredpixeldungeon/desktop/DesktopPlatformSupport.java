@@ -24,6 +24,7 @@ package com.shatteredpixel.shatteredpixeldungeon.desktop;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Graphics;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Graphics;
+import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Window;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.g2d.PixmapPacker;
 import com.badlogic.gdx.graphics.g2d.freetype.FreeTypeFontGenerator;
@@ -82,10 +83,22 @@ public class DesktopPlatformSupport extends PlatformSupport {
 					if (monitors.length <= monitorNum) {
 						monitorNum = 0;
 					}
-					Gdx.graphics.setFullscreenMode(Gdx.graphics.getDisplayMode(monitors[monitorNum]));
+					//a borderless window instead of exclusive fullscreen, which minimizes the game
+					// as soon as alt+tab or a screenshot tool takes the focus
+					Graphics.Monitor monitor = monitors[monitorNum];
+					Graphics.DisplayMode mode = Gdx.graphics.getDisplayMode(monitor);
+					Lwjgl3Window window = ((Lwjgl3Graphics)Gdx.graphics).getWindow();
+					if (Gdx.graphics.isFullscreen()) Gdx.graphics.setWindowedMode( mode.width, mode.height );
+					window.restoreWindow(); //a maximized window cannot be resized
+					Gdx.graphics.setUndecorated(true);
+					//1px taller than the monitor, otherwise Windows and some drivers treat
+					// the window as exclusive fullscreen and other windows cannot show over it
+					Gdx.graphics.setWindowedMode( mode.width, mode.height + 1 );
+					window.setPosition( monitor.virtualX, monitor.virtualY );
 					SPDSettings.fulLScreenMonitor(monitorNum);
 				} else {
 					Point p = SPDSettings.windowResolution();
+					Gdx.graphics.setUndecorated(false);
 					Gdx.graphics.setWindowedMode( p.x, p.y );
 				}
 				first = false;

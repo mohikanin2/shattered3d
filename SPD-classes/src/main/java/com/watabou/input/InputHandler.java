@@ -26,6 +26,7 @@ import com.badlogic.gdx.InputAdapter;
 import com.badlogic.gdx.InputMultiplexer;
 import com.badlogic.gdx.InputProcessor;
 import com.watabou.noosa.Game;
+import com.watabou.noosa.ui.Cursor;
 import com.watabou.utils.PointF;
 
 public class InputHandler extends InputAdapter {
@@ -74,6 +75,7 @@ public class InputHandler extends InputAdapter {
 	
 	@Override
 	public synchronized boolean touchDown(int screenX, int screenY, int pointer, int button) {
+		if (Cursor.isCursorCaptured()){ screenX = Game.width/2; screenY = Game.height/2; }
 		if (screenX < 0 || screenX > Game.width || screenY < 0 || screenY > Game.height){
 			return true;
 		}
@@ -93,6 +95,7 @@ public class InputHandler extends InputAdapter {
 	
 	@Override
 	public synchronized boolean touchUp(int screenX, int screenY, int pointer, int button) {
+		if (Cursor.isCursorCaptured()){ screenX = Game.width/2; screenY = Game.height/2; }
 
 		if (button >= 3 && KeyBindings.isKeyBound( button + 1000 )) {
 			KeyEvent.addKeyEvent( new KeyEvent( button + 1000, false ) );
@@ -115,12 +118,14 @@ public class InputHandler extends InputAdapter {
 
 	@Override
 	public synchronized boolean touchDragged(int screenX, int screenY, int pointer) {
+		if (Cursor.isCursorCaptured()){ screenX = Game.width/2; screenY = Game.height/2; }
 		PointerEvent.addIfExisting(new PointerEvent(screenX, screenY, pointer, PointerEvent.Type.DOWN));
 		return true;
 	}
 	
 	@Override
 	public boolean mouseMoved(int screenX, int screenY) {
+		if (Cursor.isCursorCaptured()){ screenX = Game.width/2; screenY = Game.height/2; }
 		if (ControllerHandler.controllerPointerActive()) {
 			ControllerHandler.setControllerPointer(false);
 			PointF hover = ControllerHandler.getControllerPointerPos();

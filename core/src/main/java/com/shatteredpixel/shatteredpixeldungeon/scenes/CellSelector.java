@@ -87,20 +87,22 @@ public class CellSelector extends ScrollArea {
 			
 		} else {
 			
-			//first person: a click acts on what is under the crosshair
+			//first person: a click acts on the square under the mouse pointer
 			if (Dungeon.hero != null) {
 				if (!Dungeon.hero.ready) {
-					if (Dungeon.hero.resting) GameScene.cancel();
+					GameScene.cancel();
 					return;
 				}
-				boolean choosing = GameScene.aiming(listener) || event.button == PointerEvent.RIGHT;
-				int cell = FirstPersonView.target(choosing);
-				if (!choosing && !GameScene.interfaceBlockingHero()) FirstPersonView.swing();
-				if (event.button == PointerEvent.RIGHT && Cursor.isCursorCaptured() && !GameScene.aiming(listener)) {
+				boolean aiming = GameScene.aiming(listener);
+				int cell = FirstPersonView.pick(event.current.x, event.current.y, aiming || event.button == PointerEvent.RIGHT);
+				if (event.button == PointerEvent.RIGHT && !aiming) {
 					if (cell != -1) GameScene.examineCell(cell);
 					return;
 				}
-				if (cell != -1) select(cell, event.button);
+				if (cell != -1) {
+					if (!aiming) FirstPersonView.clicked();
+					select(cell, event.button);
+				}
 				return;
 			}
 
@@ -371,8 +373,8 @@ public class CellSelector extends ScrollArea {
 	public void update() {
 		super.update();
 
-		//The mouse belongs to the view, unless something on the screen has to be clicked:
-		//a window, the open inventory, the end of the game, or while Alt is held.
+		//The view follows the mouse, with the pointer resting in the middle of the screen. It is free to
+		// move when something has to be clicked: a window, the inventory, or while Alt is held.
 		boolean look = DeviceCompat.isDesktop() && !ControllerHandler.controllerActive
 				&& !GameScene.needsCursor() && !Gdx.input.isKeyPressed(Input.Keys.ALT_LEFT);
 		if (look && Cursor.isCursorCaptured()){

@@ -13,6 +13,7 @@ import com.badlogic.gdx.graphics.glutils.ImmediateModeRenderer20;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.math.collision.Ray;
 import com.shatteredpixel.shatteredpixeldungeon.actors.blobs.Blob;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.HeroAction;
@@ -25,7 +26,6 @@ import com.shatteredpixel.shatteredpixeldungeon.sprites.ItemSpriteSheet;
 import com.shatteredpixel.shatteredpixeldungeon.ui.Icons;
 import com.shatteredpixel.shatteredpixeldungeon.ui.RenderedTextBlock;
 import com.watabou.noosa.Camera;
-import com.watabou.noosa.ColorBlock;
 import com.watabou.utils.PointF;
 import com.shatteredpixel.shatteredpixeldungeon.Assets;
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
@@ -50,12 +50,16 @@ import com.shatteredpixel.shatteredpixeldungeon.tiles.DungeonTileSheet;
 import com.watabou.gltextures.SmartTexture;
 import com.watabou.gltextures.TextureCache;
 import com.watabou.glscripts.Script;
+import com.watabou.glwrap.Quad;
 import com.watabou.glwrap.Texture;
 import com.watabou.noosa.Game;
 import com.watabou.noosa.Gizmo;
 import com.watabou.noosa.Image;
+import com.watabou.noosa.ui.Cursor;
+import com.watabou.glwrap.Blending;
 import com.watabou.utils.RectF;
 
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.WeakHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -63,7 +67,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 public class FirstPersonView extends Gizmo {
 
 	//where the hero looks, in radians: 0 = north, clockwise. Kept between floors.
-	private static float yaw = 0f, pitch = -0.1f;
+	private static float yaw = 0f, pitch = -0.33f;
 	private static final int RANGE = 12;
 
 	//Sizes follow the sprites of the 2D game: a tile is 16 pixels wide and the hero is 15 pixels tall,
@@ -112,6 +116,11 @@ public class FirstPersonView extends Gizmo {
 	//World clock. It only runs while the hero walks or a turn is being played, so standing still freezes everything.
 	private float time, flow, dt;
 	private float walked, swing;
+	//the glide of the eyes from one square to the next
+	private float fromX, fromY, stepT = 1f;
+	private int stepPos = -1;
+	//the hero walks to a clicked square: the view turns along and the way is marked
+	private static boolean auto;
 	private static FirstPersonView inst;
 
 	//state while a cell is being emitted
@@ -122,7 +131,7 @@ public class FirstPersonView extends Gizmo {
 	private float rightX, rightZ;
 
 	private static final float WALK = 3.2f;     //tiles per second at normal speed
-	private static final float BODY = 0.22f;    //distance kept from walls and creatures
+	public static final float STEP = 0.28f;     //seconds the hero takes for one square
 	private static final float SWING = 0.3f;
 
 	public FirstPersonView(){
@@ -152,44 +161,58 @@ public class FirstPersonView extends Gizmo {
 	private void walk( float forward, float side, float turn ){
 		Level level = Dungeon.level;
 		Hero hero = Dungeon.hero;
-		int w = level.width(), hx = hero.pos % w, hy = hero.pos / w;
+		int w = level.width(), pos = hero.pos, hx = pos % w, hy = pos / w;
 		yaw += turn * 2.4f * Game.elapsed;
 
 		//new floor, teleport or a long push
 		if (eyeX < 0 || Math.abs(eyeX - hx - 0.5f) > 1.6f || Math.abs(eyeY - hy - 0.5f) > 1.6f){
 			eyeX = hx + 0.5f;
 			eyeY = hy + 0.5f;
+			stepPos = pos;
+			stepT = 1f;
+		}
+		if (pos != stepPos){
+			stepPos = pos;
+			fromX = eyeX;
+			fromY = eyeY;
+			stepT = 0f;
 		}
 
-		float len = (float)Math.sqrt(forward*forward + side*side);
-		float nx = eyeX, ny = eyeY;
-		if (len > 0 && hero.isAlive() && hero.paralysed == 0 && !hero.rooted){
-			float d = WALK * hero.speed() * Math.min(0.05f, Game.elapsed) / len;
-			float sin = (float)Math.sin(yaw), cos = (float)Math.cos(yaw);
-			nx += (sin*forward + cos*side) * d;
-			ny += (-cos*forward + sin*side) * d;
-		}
-
-		int sx = nx >= hx + 1 ? 1 : nx < hx ? -1 : 0;
-		int sy = ny >= hy + 1 ? 1 : ny < hy ? -1 : 0;
-		//one border at a time, so nobody slips diagonally between two walls
-		if (sx != 0 && !open(level, hx + sx, hy)) sx = 0;
-		if (sy != 0 && (sx != 0 || !open(level, hx, hy + sy))) sy = 0;
-		if (len > 0 && (sx != 0 || sy != 0) && hero.ready && !GameScene.interfaceBlockingHero()){
-			enter(level, hero, hx + sx + (hy + sy)*w);
-		}
-
-		//until the turn has moved the hero, stay inside the current cell
-		float e = 0.001f;
-		nx = Math.max(hx + (open(level, hx-1, hy) ? e : BODY), Math.min(hx + 1 - (open(level, hx+1, hy) ? e : BODY), nx));
-		ny = Math.max(hy + (open(level, hx, hy-1) ? e : BODY), Math.min(hy + 1 - (open(level, hx, hy+1) ? e : BODY), ny));
-		float moved = Math.abs(nx - eyeX) + Math.abs(ny - eyeY);
-		if (len > 0 && moved > 0.0005f){
+		//always glide to the middle of the hero's square, also after the keys are released
+		if (stepT < 1f){
+			stepT = Math.min(1f, stepT + Math.min(0.05f, Game.elapsed) * hero.speed() / STEP);
+			float nx = fromX + (hx + 0.5f - fromX)*stepT, ny = fromY + (hy + 0.5f - fromY)*stepT;
+			walked += Math.abs(nx - eyeX) + Math.abs(ny - eyeY);
 			flow = 0.1f;
-			walked += moved;
+			eyeX = nx;
+			eyeY = ny;
 		}
-		eyeX = nx;
-		eyeY = ny;
+
+		if (forward == 0 && side == 0) return;
+		if (auto){
+			//the keys take over from a clicked walk
+			auto = false;
+			hero.curAction = null;
+		}
+		if (!hero.ready || stepT < 0.9f || !hero.isAlive() || hero.paralysed > 0 || hero.rooted
+				|| GameScene.interfaceBlockingHero()) return;
+
+		//the pressed direction, turned with the view and snapped to the eight neighbouring squares
+		float sin = (float)Math.sin(yaw), cos = (float)Math.cos(yaw);
+		double a = Math.round(Math.atan2(sin*forward + cos*side, cos*forward - sin*side) / (Math.PI/4)) * (Math.PI/4);
+		int sx = (int)Math.round(Math.sin(a)), sy = -(int)Math.round(Math.cos(a));
+		//a diagonal step that is blocked slides along the wall
+		if (!open(level, hx + sx, hy + sy)){
+			if (sx != 0 && open(level, hx + sx, hy)) sy = 0;
+			else if (sy != 0 && open(level, hx, hy + sy)) sx = 0;
+			else return;
+		}
+		if (sx != 0 || sy != 0) enter(level, hero, hx + sx + (hy + sy)*w);
+	}
+
+	//a square was clicked and the hero is about to walk there or act on it
+	static void clicked(){
+		auto = true;
 	}
 
 	private void enter( Level level, Hero hero, int cell ){
@@ -205,84 +228,123 @@ public class FirstPersonView extends Gizmo {
 		hero.next();
 	}
 
-	//the creature under the crosshair, not hidden behind a wall
-	static Mob aimed(){
-		if (inst == null || Dungeon.level == null) return null;
-		float dx = (float)Math.sin(yaw), dy = -(float)Math.cos(yaw);
-		float best = inst.wallDistance() + 0.4f;
-		Mob found = null;
-		for (Mob m : Dungeon.level.mobs.toArray(new Mob[0])){
-			if (m.sprite == null || !m.sprite.visible || !Dungeon.level.heroFOV[m.pos]) continue;
-			Vis v = inst.vis(m);
-			float mx = v.x - inst.eyeX, my = v.z - inst.eyeY;
-			float along = mx*dx + my*dy, off = Math.abs(mx*dy - my*dx);
-			float half = Math.max(0.32f, Math.min(0.9f, m.sprite.width() * PX * 0.45f));
-			if (along > 0 && along < best && off < half){
-				best = along;
-				found = m;
-			}
-		}
-		return found;
-	}
-
-	private float wallDistance(){
-		float dx = (float)Math.sin(yaw), dy = -(float)Math.cos(yaw);
-		int w = Dungeon.level.width();
-		for (float d = 0; d < RANGE; d += 0.05f){
-			int c = (int)(eyeX + dx*d) + (int)(eyeY + dy*d)*w;
-			if (c < 0 || c >= Dungeon.level.length()) return d;
-			if (c != Dungeon.hero.pos && Dungeon.level.losBlocking[c] && Dungeon.level.solid[c]) return d;
-		}
-		return RANGE;
-	}
-
-	//The cell a click acts on, or -1 when the swing only cuts the air.
-	//choosing: a spell, throw or examine is waiting for a target, or the click only asks for information
-	static int target( boolean choosing ){
-		Hero hero = Dungeon.hero;
+	//The square under the mouse pointer, or -1. A creature or an item counts as its square.
+	//choosing: a spell, throw or examine is waiting for a target
+	static int pick( float screenX, float screenY, boolean choosing ){
 		Level level = Dungeon.level;
-		if (inst == null) return -1;
-		Mob m = aimed();
-		if (m != null){
-			if (choosing) return m.pos;
-			boolean near = level.adjacent(hero.pos, m.pos);
-			return (m.heroShouldInteract() ? near : hero.canAttack(m)) ? m.pos : -1;
-		}
-		float dx = (float)Math.sin(yaw), dy = -(float)Math.cos(yaw);
-		int w = level.width(), last = hero.pos;
-		for (float d = 0; d < (choosing ? RANGE : 1.7f); d += 0.05f){
-			int c = (int)(inst.eyeX + dx*d) + (int)(inst.eyeY + dy*d)*w;
-			if (c < 0 || c >= level.length()) break;
-			if (c == last) continue;
-			if (!choosing && !level.adjacent(hero.pos, c)) break;
-			int t = level.map[c];
-			if (level.heaps.get(c) != null || t == Terrain.ALCHEMY || t == Terrain.LOCKED_DOOR
-					|| t == Terrain.HERO_LKD_DR || t == Terrain.CRYSTAL_DOOR || t == Terrain.LOCKED_EXIT) return c;
-			if (level.solid[c] && t != Terrain.DOOR){
-				if (choosing) return last == hero.pos ? c : last;
-				return level instanceof MiningLevel ? c : own(level, hero);
+		if (inst == null || inst.cam == null || level == null) return -1;
+		Ray ray = inst.cam.getPickRay(screenX, screenY, 0, 0, Game.width, Game.height);
+		int w = level.width(), last = -1;
+		Mob[] mobs = level.mobs.toArray(new Mob[0]);
+		for (float d = 0; d < RANGE; d += 0.04f){
+			float x = ray.origin.x + ray.direction.x*d, y = ray.origin.y + ray.direction.y*d, z = ray.origin.z + ray.direction.z*d;
+			for (Mob m : mobs){
+				if (m.sprite == null || !m.sprite.visible || !level.heroFOV[m.pos]) continue;
+				Vis v = inst.vis(m);
+				float half = Math.max(0.32f, Math.min(0.9f, m.sprite.width() * PX * 0.45f));
+				if (y >= 0 && y <= m.sprite.height()*PX + (m.flying ? 0.3f : 0f)
+						&& (x - v.x)*(x - v.x) + (z - v.z)*(z - v.z) < half*half) return m.pos;
+			}
+			if (x < 0 || z < 0 || x >= w || z >= level.height() || y > WALL_H) break;
+			int c = (int)x + (int)z*w, t = level.map[c];
+			Heap h = level.heaps.get(c);
+			if (h != null && h.seen && y < 0.5f && Math.abs(x - (int)x - 0.5f) < 0.35f && Math.abs(z - (int)z - 0.5f) < 0.35f) return c;
+			if (y <= 0) return known(level, c) ? c : -1;
+			if (level.solid[c] && c != Dungeon.hero.pos){
+				if (t == Terrain.DOOR){
+					if (y < TILE_H) return c;
+				} else {
+					if (t == Terrain.ALCHEMY || t == Terrain.LOCKED_DOOR || t == Terrain.HERO_LKD_DR
+							|| t == Terrain.CRYSTAL_DOOR || t == Terrain.LOCKED_EXIT || level instanceof MiningLevel) return c;
+					return choosing ? (last == -1 ? c : last) : -1;
+				}
 			}
 			last = c;
 		}
-		return choosing ? last : own(level, hero);
+		return choosing ? last : -1;
 	}
 
-	//stairs or items under the hero's feet
-	private static int own( Level level, Hero hero ){
-		return level.heaps.get(hero.pos) != null || level.getTransition(hero.pos) != null ? hero.pos : -1;
+	//hair lines that divide the floor into squares, and the way to a clicked square, slightly whitened
+	private void squares( Level level, int x0, int x1, int y0, int y1 ){
+		int w = level.width();
+		SmartTexture white = TextureCache.createSolid(0xFFFFFFFF);
+		light = 1f;
+		//see-through: the shader writes a solid colour, so the amount comes from the blend constant
+		Gdx.gl.glEnable(GL20.GL_BLEND);
+		Gdx.gl.glBlendFunc(GL20.GL_CONSTANT_ALPHA, GL20.GL_ONE_MINUS_CONSTANT_ALPHA);
+		Gdx.gl.glDepthMask(false);
+
+		HeroAction action = Dungeon.hero.curAction;
+		if (auto && action != null && action.dst >= 0 && action.dst < level.length()){
+			Gdx.gl.glBlendColor(0, 0, 0, 0.16f);
+			white.bind();
+			r.begin(proj, GL20.GL_TRIANGLES);
+			for (int c : way(level, Dungeon.hero.pos, action.dst)){
+				int x = c % w, y = c / w;
+				float h = level.water[c] ? -0.05f : 0.006f;
+				quad(x, h, y,  x+1, h, y,  x+1, h, y+1,  x, h, y+1,  0, 0, 1, 1, 1f, 1f);
+			}
+			r.end();
+		}
+
+		//lines are one pixel wide at any distance
+		Gdx.gl.glBlendColor(0, 0, 0, 0.35f);
+		tr = tg = tb = 0f;
+		white.bind();
+		r.begin(proj, GL20.GL_LINES);
+		for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++){
+			int c = x + y*w;
+			if (!known(level, c) || level.pit[c] || DungeonTileSheet.wallStitcheable(level.map[c])) continue;
+			float h = level.water[c] ? -0.052f : 0.004f;
+			vertex(x, h, y, 0, 0, 1f);       vertex(x+1, h, y, 1, 0, 1f);
+			vertex(x, h, y, 0, 0, 1f);       vertex(x, h, y+1, 0, 1, 1f);
+			vertex(x+1, h, y, 1, 0, 1f);     vertex(x+1, h, y+1, 1, 1, 1f);
+			vertex(x, h, y+1, 0, 1, 1f);     vertex(x+1, h, y+1, 1, 1, 1f);
+		}
+		r.end();
+		tr = tg = tb = 1f;
+
+		Gdx.gl.glDepthMask(true);
+		Gdx.gl.glDisable(GL20.GL_BLEND);
+		Blending.useDefault();
+		Gdx.gl.glDisable(GL20.GL_BLEND);
+	}
+
+	//shortest way over known squares, without the start. Own search: PathFinder belongs to the game thread.
+	private static int[] way( Level level, int from, int to ){
+		int w = level.width(), n = level.length();
+		int[] next = new int[n], queue = new int[n];
+		Arrays.fill(next, -1);
+		next[to] = to;
+		queue[0] = to;
+		for (int head = 0, tail = 1; head < tail && next[from] == -1; head++){
+			int c = queue[head];
+			for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++){
+				int x = c % w + dx, y = c / w + dy;
+				if (x < 0 || y < 0 || x >= w || y >= level.height()) continue;
+				int o = x + y*w;
+				if (next[o] != -1 || (o != from && !(known(level, o) && (level.passable[o] || level.avoid[o])))) continue;
+				next[o] = c;
+				queue[tail++] = o;
+			}
+		}
+		if (next[from] == -1) return new int[]{to};
+		int len = 0;
+		for (int c = from; c != to; c = next[c]) queue[len++] = next[c];
+		return Arrays.copyOf(queue, len);
 	}
 
 	//---- used by FirstPersonDebug only ----
 	static float testInput = 0;
+	static float[] onScreen( float x, float y, float z ){
+		Vector3 p = inst.cam.project(new Vector3(x, y, z), 0, 0, Game.width, Game.height);
+		return new float[]{p.x, Game.height - p.y};
+	}
 	static void aimAt( float x, float z ){
 		yaw = (float)Math.atan2(x - inst.eyeX, inst.eyeY - z);
 	}
-	static void aimAway(){
-		yaw += Math.PI;
-	}
-	static void lookAtShown( Mob m ){
-		Vis v = inst.vis(m);
-		aimAt(v.x, v.z);
+	static float[] eye(){
+		return new float[]{inst.eyeX, inst.eyeY};
 	}
 
 	static void swing(){
@@ -432,6 +494,8 @@ public class FirstPersonView extends Gizmo {
 		}
 		end();
 
+		squares(level, x0, x1, y0, y1);
+
 		for (Mob m : level.mobs.toArray(new Mob[0])){
 			Vis v = vis(m);
 			advance(m, v, w);
@@ -479,6 +543,7 @@ public class FirstPersonView extends Gizmo {
 		if (FirstPersonDebug.ON) FirstPersonDebug.frame(this);
 
 		Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
+		if (!FirstPersonDebug.gallery()) minimap(level);
 		Gdx.gl.glEnable(GL20.GL_BLEND);
 		//libGDX changed the bound program and texture behind noosa's back
 		Script.unuse();
@@ -917,26 +982,122 @@ public class FirstPersonView extends Gizmo {
 
 	//---- crosshair and floating texts, drawn like the rest of the interface ----
 
-	private ColorBlock crossH, crossV;
+	//---- the small map: the floor seen from above, with the tiles and sprites of the 2D game ----
+
+	private static final int MAP_CELLS = 17;  //squares shown across
+
+	private void minimap( Level level ){
+		int size = Math.round(Math.min(Game.width, Game.height) * 0.3f);
+		int margin = Math.max(4, size / 24);
+		//on the right, under the buttons of the top corner
+		int left = Game.width - size - margin, bottom = Game.height - size - Math.round(Game.height * 0.13f);
+		Gdx.gl.glViewport(left, bottom, size, size);
+		Gdx.gl.glEnable(GL20.GL_SCISSOR_TEST);
+		Gdx.gl.glScissor(left, bottom, size, size);
+		Gdx.gl.glClearColor(0, 0, 0, 1);
+		Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
+
+		int w = level.width();
+		float half = MAP_CELLS / 2f;
+		//north is up, the hero in the middle
+		Matrix4 flat = new Matrix4().setToOrtho(eyeX - half, eyeX + half, eyeY + half, eyeY - half, -1, 1);
+		Matrix4 keep = proj;
+		proj = flat;
+		int x0 = Math.max(0, (int)(eyeX - half)), x1 = Math.min(w - 1, (int)(eyeX + half));
+		int y0 = Math.max(0, (int)(eyeY - half)), y1 = Math.min(level.height() - 1, (int)(eyeY + half));
+
+		begin(TextureCache.get(level.waterTex()));
+		for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++){
+			int c = x + y*w;
+			if (!known(level, c) || !level.water[c]) continue;
+			light = level.heroFOV[c] ? 1f : 0.45f;
+			flatQuad(x, y, 1, 1, 0, 0, 0.5f, 0.5f);
+		}
+		end();
+
+		begin(TextureCache.get(level.tilesTex()));
+		for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++){
+			int c = x + y*w, t = level.map[c];
+			if (!known(level, c)) continue;
+			light = level.heroFOV[c] ? 1f : 0.45f;
+			int v = DungeonTileSheet.directVisuals.get(t, -1);
+			if (v == -1) v = DungeonTileSheet.directFlatVisuals.get(t, -1);
+			if (DungeonTileSheet.wallStitcheable(t)) v = DungeonTileSheet.directFlatVisuals.get(t, DungeonTileSheet.FLAT_WALL);
+			if (v == -1){
+				if (level.water[c] || level.pit[c]) continue;
+				v = DungeonTileSheet.FLOOR;
+			}
+			tile(DungeonTileSheet.getVisualWithAlts(v, c));
+			flatQuad(x, y, 1, 1, u0, v0, u1, v1);
+		}
+		end();
+
+		light = 1f;
+		for (Heap h : level.heaps.valueList()){
+			if (h.seen && h.sprite != null && known(level, h.pos)) flatSprite(h.sprite, h.sprite.frame(), h.pos % w + 0.5f, h.pos / w + 0.5f);
+		}
+		for (Mob m : level.mobs.toArray(new Mob[0])){
+			if (m.sprite == null || !m.sprite.visible || !level.heroFOV[m.pos]) continue;
+			Vis v = vis(m);
+			flatSprite(m.sprite, m.sprite.pose(v.moving, time), v.x, v.z);
+		}
+		CharSprite me = Dungeon.hero.sprite;
+		if (me != null) flatSprite(me, me.pose(stepT < 1f, time), eyeX, eyeY);
+
+		//which way the view points
+		begin(TextureCache.createSolid(0xFFFFFFFF));
+		tr = 1f; tg = 0.85f; tb = 0.2f;
+		float fx = (float)Math.sin(yaw), fy = -(float)Math.cos(yaw);
+		float ax = eyeX + fx*1.5f, ay = eyeY + fy*1.5f, bx = eyeX + fx*0.75f, by = eyeY + fy*0.75f;
+		vertex(ax, ay, 0, 0, 0, 1f);
+		vertex(bx - fy*0.3f, by + fx*0.3f, 0, 1, 0, 1f);
+		vertex(bx + fy*0.3f, by - fx*0.3f, 0, 0, 1, 1f);
+		//frame
+		tr = tg = tb = 0.55f;
+		float e = MAP_CELLS * 2f / size, l = eyeX - half, t = eyeY - half, n = MAP_CELLS;
+		flatQuad(l, t, n, e, 0, 0, 1, 1);
+		flatQuad(l, t + n - e, n, e, 0, 0, 1, 1);
+		flatQuad(l, t, e, n, 0, 0, 1, 1);
+		flatQuad(l + n - e, t, e, n, 0, 0, 1, 1);
+		tr = tg = tb = 1f;
+		end();
+
+		proj = keep;
+		Gdx.gl.glDisable(GL20.GL_SCISSOR_TEST);
+		Gdx.gl.glViewport(0, 0, Game.width, Game.height);
+	}
+
+	//a sprite standing on a point of the map, at the size it has in the 2D game
+	private void flatSprite( Image img, RectF f, float x, float y ){
+		if (img.texture == null || f == null) return;
+		float fw = Math.abs(f.width())*img.texture.width/16f, fh = Math.abs(f.height())*img.texture.height/16f;
+		begin(img.texture);
+		float ua = img.flipHorizontal ? f.right : f.left, ub = img.flipHorizontal ? f.left : f.right;
+		flatQuad(x - fw/2, y + 0.5f - fh, fw, fh, ua, f.top, ub, f.bottom);
+		end();
+	}
+
+	private void flatQuad( float x, float y, float w, float h, float ua, float va, float ub, float vb ){
+		vertex(x, y, 0, ua, va, 1f); vertex(x+w, y, 0, ub, va, 1f); vertex(x+w, y+h, 0, ub, vb, 1f);
+		vertex(x, y, 0, ua, va, 1f); vertex(x+w, y+h, 0, ub, vb, 1f); vertex(x, y+h, 0, ua, vb, 1f);
+	}
+
+	private Image pointer;
 
 	private void overlay(){
 		Camera ui = PixelScene.uiCamera;
 		if (ui == null) return;
-		if (crossH == null){
-			crossH = new ColorBlock(7, 1, 0xFFFFFFFF);
-			crossV = new ColorBlock(1, 7, 0xFFFFFFFF);
-			crossH.camera = crossV.camera = ui;
+
+		if (Cursor.isCursorCaptured()){
+			if (pointer == null){
+				pointer = new Image(Cursor.Type.DEFAULT.file);
+				pointer.camera = ui;
+			}
+			//its tip is what a click hits
+			pointer.x = ui.width/2f;
+			pointer.y = ui.height/2f;
+			pointer.draw();
 		}
-		Mob m = aimed();
-		int color = m == null ? 0xFFFFFF : m.alignment != Char.Alignment.ENEMY ? 0x66FF66
-				: Dungeon.hero.canAttack(m) ? 0xFF3333 : 0xFFCC33;
-		crossH.hardlight(color);
-		crossV.hardlight(color);
-		//the point the hero looks at, level with the horizon
-		crossH.x = ui.width/2f - 3; crossH.y = ui.height/2f;
-		crossV.x = ui.width/2f;     crossV.y = ui.height/2f - 3;
-		crossH.draw();
-		crossV.draw();
 
 		for (Status s : STATUSES){
 			s.age += Game.elapsed;
@@ -1198,5 +1359,10 @@ public class FirstPersonView extends Gizmo {
 		if (r != null) r.dispose();
 		if (shader != null) shader.dispose();
 		r = null;
+		//disposing leaves no index buffer bound, but the 2D renderer binds its own only once:
+		// without this the next screen (main menu) crashes
+		Script.unuse();
+		Texture.clear();
+		Quad.bindIndices();
 	}
 }
