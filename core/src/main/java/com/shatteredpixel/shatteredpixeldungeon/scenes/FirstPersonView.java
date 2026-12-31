@@ -773,7 +773,7 @@ public class FirstPersonView extends Gizmo {
 			return;
 		}
 		if (t == Terrain.STATUE || t == Terrain.STATUE_SP){
-			depth = 0.35f; fine = 4; cut = FirstPersonVoxels.Cut.SMOOTH;
+			depth = 0.6f; cut = FirstPersonVoxels.Cut.SMOOTH;
 		} else if (t == Terrain.BARRICADE){
 			kind = FirstPersonVoxels.Kind.FLAT; depth = 3;
 			cut = Math.min(4, (Dungeon.depth-1)/5) == 2 ? FirstPersonVoxels.Cut.WOOD_GREY : FirstPersonVoxels.Cut.WOOD;
@@ -786,7 +786,8 @@ public class FirstPersonView extends Gizmo {
 		} else if (region == 2){
 			kind = FirstPersonVoxels.Kind.BOX; depth = 12;
 		} else if (region == 3){
-			kind = FirstPersonVoxels.Kind.SQUARE; depth = 0.85f;
+			voxels.column(tx, f, px, x, 0, z, cos, sin);
+			return;
 		} else if (region == 4){
 			kind = FirstPersonVoxels.Kind.FLAT; depth = 5;
 		}
@@ -805,12 +806,12 @@ public class FirstPersonView extends Gizmo {
 
 	//a chest or what a chest pretends to be, from its picture
 	void chestModel( Image img, float x, float z, float cos, float sin ){
-		voxels.draw(img.texture, img.frame(), FirstPersonVoxels.Kind.CHEST, 12, FirstPersonVoxels.ALL, PX*0.68f, x, 0, z, cos, sin);
+		voxels.draw(img.texture, img.frame(), FirstPersonVoxels.Kind.CHEST, 10, FirstPersonVoxels.ALL, PX*0.68f, x, 0, z, cos, sin);
 	}
 
 	//for FirstPersonArt
 	void mimicModel( SmartTexture tx, RectF f ){
-		voxels.draw(tx, f, FirstPersonVoxels.Kind.CHEST, 12, FirstPersonVoxels.ALL, PX*0.68f, 0, 0, 0, 1, 0);
+		voxels.draw(tx, f, FirstPersonVoxels.Kind.CHEST, 10, FirstPersonVoxels.ALL, PX*0.68f, 0, 0, 0, 1, 0);
 	}
 
 	//graves and bones, from their pictures
@@ -1070,7 +1071,7 @@ public class FirstPersonView extends Gizmo {
 		if (flying) bob += 0.25f + 0.05f * (float)Math.sin(time*4f);
 		float x = v.x + cos*lunge, z = v.z + sin*lunge;
 		if (v.hurt > 0) { tg = 0.4f; tb = 0.4f; }
-		picture(s.texture, s.pose(v.moving, time), x, bob - gone*0.8f, z, cos, sin);
+		picture(skin != null ? skin : s.texture, s.pose(v.moving, time), x, bob - gone*0.8f, z, cos, sin);
 		tr = tg = tb = 1f;
 	}
 
@@ -1082,6 +1083,7 @@ public class FirstPersonView extends Gizmo {
 	void ghost( CharSprite s, Vis v, boolean flying ){
 		if (s.texture == null) return;
 		boolean shining = s instanceof GhostSprite;
+		boolean black = s instanceof WraithSprite;
 		Gdx.gl.glEnable(GL20.GL_BLEND);
 		Gdx.gl.glDepthMask(false);
 		if (shining){
@@ -1098,15 +1100,38 @@ public class FirstPersonView extends Gizmo {
 		//first only the depth of its front, so that its own back does not show through
 		Gdx.gl.glDepthMask(true);
 		Gdx.gl.glColorMask(false, false, false, false);
+		skin = shining ? frosted(s.texture) : null;
 		creature(s, v, flying, 0);
 		Gdx.gl.glColorMask(true, true, true, true);
 		Gdx.gl.glDepthFunc(GL20.GL_LEQUAL);
-		Gdx.gl.glBlendColor(0, 0, 0, shining ? 0.6f : 0.55f);
-		Gdx.gl.glBlendFunc(GL20.GL_CONSTANT_ALPHA, shining ? GL20.GL_ONE : GL20.GL_ONE_MINUS_CONSTANT_ALPHA);
+		Gdx.gl.glBlendColor(0, 0, 0, shining ? 0.74f : black ? 0.75f : 0.55f);
+		Gdx.gl.glBlendFunc(GL20.GL_CONSTANT_ALPHA, GL20.GL_ONE_MINUS_CONSTANT_ALPHA);
+		if (black) tr = tg = tb = 0.6f;
 		creature(s, v, flying, 0);
+		tr = tg = tb = 1f;
+		skin = null;
 		Gdx.gl.glDepthFunc(GL20.GL_LESS);
 		Blending.useDefault();
 		Gdx.gl.glDisable(GL20.GL_BLEND);
+	}
+
+	//what a ghost is drawn with instead of its own sheet
+	private SmartTexture skin;
+
+	//the sheet of the sad ghost with its body made white, streaked like scratched glass. Its dark face stays.
+	private static SmartTexture frosted( SmartTexture from ){
+		boolean fresh = !TextureCache.contains("fp_frosted");
+		SmartTexture tx = TextureCache.create("fp_frosted", from.width, from.height);
+		if (fresh){
+			for (int y = 0; y < from.height; y++) for (int x = 0; x < from.width; x++){
+				int p = from.getPixel(x, y);
+				int c = (p >> 16) & 0xFF;
+				if (c > 80) c = (x + 2*y) % 7 == 0 ? 255 : 200 + c/5;
+				tx.bitmap.drawPixel(x, y, (c << 24) | (c << 16) | (Math.min(255, c + 4) << 8) | ((p >>> 24) >= 128 ? 0xFF : 0));
+			}
+			tx.bitmap(tx.bitmap);
+		}
+		return tx;
 	}
 
 	//white in the middle, fading to nothing
@@ -1565,6 +1590,10 @@ public class FirstPersonView extends Gizmo {
 			voxels.coins(img.texture, img.frame(), PX*0.65f, x, y, z, (float)Math.cos(a), (float)Math.sin(a));
 			return;
 		}
+		if (it instanceof HornOfPlenty){
+			voxels.horn(img.texture, img.frame(), PX*0.65f, x, y, z, (float)Math.cos(a), (float)Math.sin(a));
+			return;
+		}
 		//things that look alike get the same shape
 		FirstPersonVoxels.Kind kind = FirstPersonVoxels.Kind.ROUND;
 		FirstPersonVoxels.Cut cut = FirstPersonVoxels.Cut.NONE;
@@ -1572,10 +1601,9 @@ public class FirstPersonView extends Gizmo {
 		int fine = 1;
 		if (it instanceof Scroll)                               { kind = FirstPersonVoxels.Kind.PAPER; fine = 2; }
 		else if (it instanceof Potion)                          { depth = 1f; fine = 2; }
-		else if (it instanceof Runestone)                       { kind = FirstPersonVoxels.Kind.FLAT; depth = 4; }
+		else if (it instanceof Runestone)                       { kind = FirstPersonVoxels.Kind.HALF; depth = 7; }
 		else if (it instanceof Amulet || it instanceof Ankh)    { kind = FirstPersonVoxels.Kind.FLAT; depth = 2; }
 		else if (it.getClass() == Food.class || it instanceof SmallRation){ kind = FirstPersonVoxels.Kind.FLAT; depth = 4; }
-		else if (it instanceof HornOfPlenty)                    { kind = FirstPersonVoxels.Kind.ROLL; depth = 1f; }
 		else if (it instanceof Dewdrop)                         { cut = FirstPersonVoxels.Cut.DROP; depth = 1f; fine = 2; }
 		else if (it instanceof ClothArmor)                      { kind = FirstPersonVoxels.Kind.OPEN; depth = 6; }
 		else if (it instanceof RoundShield || it instanceof Greatshield){ kind = FirstPersonVoxels.Kind.FLAT; depth = 2; }
@@ -1603,7 +1631,7 @@ public class FirstPersonView extends Gizmo {
 			front = new float[]{dz/len, -dx/len};
 		}
 		if (v.hurt > 0) { tg = 0.4f; tb = 0.4f; }
-		voxels.draw(m.sprite.texture, m.sprite.pose(v.moving, time), FirstPersonVoxels.Kind.CHEST, 12, FirstPersonVoxels.ALL,
+		voxels.draw(m.sprite.texture, m.sprite.pose(v.moving, time), FirstPersonVoxels.Kind.CHEST, 10, FirstPersonVoxels.ALL,
 				PX*0.68f, x, 0, z, front[0], front[1]);
 		tr = tg = tb = 1f;
 	}

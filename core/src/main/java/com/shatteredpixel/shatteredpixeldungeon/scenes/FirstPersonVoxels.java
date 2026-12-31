@@ -16,9 +16,10 @@ class FirstPersonVoxels {
 
 	//BOX: straight sides, depth pixels deep. CHEST: a box with a rounded lid and a lock that sticks out one pixel.
 	//ROUND: every row is round, depth = how deep compared with its width. FLAT: cut out, depth pixels thick.
-	//SQUARE: round with flat sides. ROLL: round about a lying axis. PAPER: a bent sheet.
+	//SQUARE: round with flat sides. ROLL: round about a lying axis. PAPER: a sheet bent from top to bottom, rolled at its ends.
+	//HALF: a split stone, flat in front and domed behind.
 	//HEAD: thick where the picture is broad, thin at the handle. DRAWN: front and back shells, open at the collar.
-	enum Kind { BOX, CHEST, ROUND, FLAT, SQUARE, ROLL, PAPER, HEAD, OPEN, RELIEF }
+	enum Kind { BOX, CHEST, ROUND, FLAT, SQUARE, ROLL, PAPER, HEAD, OPEN, RELIEF, HALF }
 
 	//what is changed in the picture before it gets depth
 	enum Cut { NONE, WOOD, WOOD_GREY, DROP, SMOOTH }
@@ -27,8 +28,8 @@ class FirstPersonVoxels {
 	private static final int LOCK_LEFT = 6, LOCK_RIGHT = 9, LOCK_TOP = 7, LOCK_BOTTOM = 9;
 
 	//the columns of the picture of a chest that make up the wider front
-	static final int[] WIDE = {0, 1, 2, 3, 4, 4, 4, 5, 6, 7, 8, 9, 10, 11, 11, 11, 12, 13, 14, 15};
-	private static final int ADDED = 2;   //columns added left of the lock
+	static final int[] WIDE = {0, 1, 2, 3, 4, 4, 5, 6, 7, 8, 9, 10, 11, 11, 12, 13, 14, 15};
+	private static final int ADDED = 1;   //columns added left of the lock
 
 	private static class Mesh {
 		float[] corners;    //x, y, z in pixels, six corners a face
@@ -162,6 +163,7 @@ class FirstPersonVoxels {
 			}
 			on = wideOn; src = wideSrc; fw = wide;
 		}
+		if (kind == Kind.HEAD) blunt(on, fw, fh);
 		//cut finer
 		for (int s = fine; s > 1; s /= 2){
 			boolean[] bigOn = new boolean[fw*fh*4];
@@ -208,7 +210,13 @@ class FirstPersonVoxels {
 				float r = (b - a + 1)/2f, off = Math.abs(i + 0.5f - (a + b + 1)/2f);
 				n = Math.round(2*depth*r*(float)Math.pow(Math.max(0, 1 - Math.pow(off/r, 6)), 1/6.0));
 			} else if (kind == Kind.PAPER){
-				n = 1;
+				//the two rows at each end are the rolls of the scroll
+				n = j < highest + 2 || j > lowest - 3 ? 2*fine : 1;
+			} else if (kind == Kind.HALF){
+				float r = (lowest - highest + 1)/2f + 0.5f;
+				float dx = (i + 0.5f - (from[j] + to[j] + 1)/2f) * r / Math.max(r, (to[j] - from[j] + 1)/2f + 0.5f);
+				float dy = j + 0.5f - (highest + lowest + 1)/2f;
+				n = Math.round(depth*(float)Math.sqrt(Math.max(0, 1 - (dx*dx + dy*dy)/(r*r))));
 			} else if (kind == Kind.RELIEF){
 				n = 2;
 			} else if (kind == Kind.HEAD){
@@ -231,17 +239,17 @@ class FirstPersonVoxels {
 			most = Math.max(most, deep[i + j*fw]);
 		}
 
-		//a sheet of paper bends towards the back in the middle
+		//a sheet of paper bends towards the back in the middle of its height
 		int[] bend = new int[fw*fh];
 		int bent = 0;
 		if (kind == Kind.PAPER){
 			for (int j = 0; j < fh; j++) for (int i = 0; i < fw; i++){
 				if (to[j] < 0) continue;
-				float at = (i + 0.5f) / fw;
-				bend[i + j*fw] = Math.round(3*fine*(1 - (float)Math.sin(Math.PI*at)));
+				float at = (j - highest + 0.5f) / (lowest - highest + 1);
+				bend[i + j*fw] = Math.round(2.5f*fine*(1 - (float)Math.sin(Math.PI*Math.max(0, Math.min(1, at)))));
 				bent = Math.max(bent, bend[i + j*fw]);
 			}
-			most += bent;
+			most = bent + 2*fine;
 		}
 
 		//creatures: a thin body with the legs one in front of the other and the arms forward
@@ -273,11 +281,13 @@ class FirstPersonVoxels {
 		for (int i = 0; i < fw*fh; i++){
 			if (deep[i] == 0) continue;
 			first[i] = kind == Kind.PAPER || kind == Kind.RELIEF ? bend[i] : (most - deep[i])/2;
+			//a half stone: its flat face is the front one
+			if (kind == Kind.HALF) first[i] = most - deep[i];
 			last[i] = first[i] + deep[i] - 1;
 			//neighbours of a bent sheet stay joined
-			if (kind == Kind.PAPER && i % fw > 0 && deep[i-1] > 0){
-				first[i] = Math.min(first[i], bend[i-1]);
-				last[i] = Math.max(last[i], bend[i-1]);
+			if (kind == Kind.PAPER && i >= fw && deep[i-fw] > 0){
+				first[i] = Math.min(first[i], bend[i-fw]);
+				last[i] = Math.max(last[i], bend[i-fw]);
 			}
 			if (kind == Kind.CHEST && locks[i]) last[i]++;
 			for (int k = first[i]; k <= last[i]; k++) full[i + k*fw*fh] = true;
@@ -306,7 +316,7 @@ class FirstPersonVoxels {
 			//back: the same, without the lock of a chest
 			if (k == 0 || !full[c + (k-1)*fw*fh]){
 				quad(corners, x0,y0,z0, x1,y0,z0, x1,y1,z0, x0,y1,z0);
-				texel.add(lock ? src[LOCK_LEFT + ADDED - 1 + j*fw] : src[c]); shade.add(0.8f);
+				texel.add(lock ? src[LOCK_LEFT + ADDED - 1 + j*fw] : kind == Kind.HALF ? stone(tx, on, src, c, fw) : src[c]); shade.add(0.8f);
 			}
 			for (int side = -1; side <= 1; side += 2){
 				int n = i + side;
@@ -323,7 +333,8 @@ class FirstPersonVoxels {
 					//past the dark outline
 					s = i - side + j*fw;
 				}
-				texel.add(src[s]); shade.add(0.72f);
+				if (kind == Kind.HEAD && deep[c] > 2) s = inward(on, deep, c, fw, fh);
+				texel.add(kind == Kind.HALF ? stone(tx, on, src, s, fw) : src[s]); shade.add(0.72f);
 			}
 			if (j == 0 || !full[c - fw + k*fw*fh]){
 				quad(corners, x0,y1,z0, x1,y1,z0, x1,y1,z1, x0,y1,z1);
@@ -337,7 +348,8 @@ class FirstPersonVoxels {
 				} else if (j + 1 < fh && on[c + fw]){
 					s = c + fw;
 				}
-				texel.add(src[s]); shade.add(0.9f);
+				if (kind == Kind.HEAD && deep[c] > 2) s = inward(on, deep, c, fw, fh);
+				texel.add(kind == Kind.HALF ? stone(tx, on, src, s, fw) : src[s]); shade.add(0.9f);
 			}
 			if (j == fh-1 || !full[c + fw + k*fw*fh]){
 				quad(corners, x0,y0,z0, x1,y0,z0, x1,y0,z1, x0,y0,z1);
@@ -370,6 +382,37 @@ class FirstPersonVoxels {
 			if (full == 9) return true;
 		}
 		return false;
+	}
+
+	//takes away pixels that hang on the thick part by a single side
+	private static void blunt( boolean[] on, int fw, int fh ){
+		boolean[] was = on.clone();
+		for (int j = 1; j < fh - 1; j++) for (int i = 1; i < fw - 1; i++){
+			int c = i + j*fw;
+			if (!was[c] || broad(was, i, j, fw, fh)) continue;
+			int sides = (was[c-1] ? 1 : 0) + (was[c+1] ? 1 : 0) + (was[c-fw] ? 1 : 0) + (was[c+fw] ? 1 : 0);
+			boolean byHead = broad(was, i-1, j, fw, fh) || broad(was, i+1, j, fw, fh)
+					|| broad(was, i, j-1, fw, fh) || broad(was, i, j+1, fw, fh);
+			if (sides == 1 && byHead) on[c] = false;
+		}
+	}
+
+	//the sign is only on the flat face of a stone: elsewhere the grey pixel left of it is taken
+	private static int stone( SmartTexture tx, boolean[] on, int[] src, int c, int fw ){
+		for (int o = c; o >= c - c % fw; o--){
+			int p = tx.getPixel(src[o] & 0xFFFF, src[o] >>> 16);
+			if (on[o] && Math.abs(((p >> 16) & 0xFF) - (p & 0xFF)) < 40) return src[o];
+		}
+		return src[c];
+	}
+
+	//a pixel from the inside of the thick part, next to c if there is one
+	private static int inward( boolean[] on, int[] deep, int c, int fw, int fh ){
+		for (int o : new int[]{fw, -1, -fw, 1}){
+			int a = c + o, b = c + 2*o;
+			if (b >= 0 && b < fw*fh && on[a] && on[b] && deep[a] == deep[c] && deep[b] == deep[c]) return b;
+		}
+		return c;
 	}
 
 	//a drop of water: pointed at the top, round below
@@ -479,6 +522,73 @@ class FirstPersonVoxels {
 			meshes.put(key, m = volume(v));
 		}
 		emit(tx, m, px, x, y, z, 1, 0);
+	}
+
+	//a square column with a flat, wider slab on top. Colours from its tile.
+	void column( SmartTexture tx, RectF f, float px, float x, float y, float z, float cos, float sin ){
+		String key = "column " + System.identityHashCode(tx) + f.left + " " + f.top;
+		Mesh m = meshes.get(key);
+		if (m == null){
+			int left = Math.round(f.left*tx.width), top = Math.round(f.top*tx.height);
+			int[] v = new int[N*N*N];
+			java.util.Arrays.fill(v, -1);
+			//the shaft: the lower rows of the tile, the same on all four sides
+			for (int h = 0; h < 11; h++) for (int i = 4; i < 12; i++) for (int k = 4; k < 12; k++){
+				int col = i == 4 || i == 11 ? k : i;
+				int row = h == 0 ? 13 : 12 - (h - 1)%6;
+				v[i + h*N + k*N*N] = ((top + row) << 16) | (left + col);
+			}
+			//the slab: its lit edge is the light row of the tile
+			for (int h = 11; h < 14; h++) for (int i = 2; i < 14; i++) for (int k = 2; k < 14; k++){
+				boolean rim = i == 2 || i == 13 || k == 2 || k == 13;
+				int col = i == 2 || i == 13 ? k : i;
+				int row = h == 11 ? 5 : h == 12 ? 4 : rim ? 2 : 3;
+				v[i + h*N + k*N*N] = ((top + row) << 16) | (left + Math.max(3, Math.min(12, col)));
+			}
+			meshes.put(key, m = volume(v));
+		}
+		emit(tx, m, px, x, y, z, cos, sin);
+	}
+
+	//a horn like that of a buffalo: its open mouth is in front, it bends away and ends in a tip up to the right
+	void horn( SmartTexture tx, RectF f, float px, float x, float y, float z, float cos, float sin ){
+		String key = "horn " + System.identityHashCode(tx) + f.left + " " + f.top;
+		Mesh m = meshes.get(key);
+		if (m == null){
+			int left = Math.round(f.left*tx.width), top = Math.round(f.top*tx.height);
+			//pixels of the picture: two browns of the horn, its rim, the dark inside
+			int[] skin = {((top + 5) << 16) | (left + 13), ((top + 6) << 16) | (left + 11), ((top + 7) << 16) | (left + 11)};
+			int rim = ((top + 5) << 16) | (left + 12), dark = ((top + 8) << 16) | (left + 6), dim = ((top + 6) << 16) | (left + 4);
+			//the line through the middle of the horn
+			float[][] p = {{6f, 5.5f, 14f}, {8f, 4f, 4f}, {13.5f, 6f, 5f}, {14f, 14.5f, 9f}};
+			int[] v = new int[N*N*N];
+			java.util.Arrays.fill(v, -1);
+			for (int i = 0; i < N; i++) for (int h = 0; h < N; h++) for (int k = 0; k < 14; k++){
+				float best = 99, at = 0, wide = 0;
+				for (int s = 0; s <= 60; s++){
+					float t = s/60f, u = 1 - t;
+					float a = u*u*u, b = 3*u*u*t, c = 3*u*t*t, d = t*t*t;
+					float dx = i + 0.5f - (a*p[0][0] + b*p[1][0] + c*p[2][0] + d*p[3][0]);
+					float dy = h + 0.5f - (a*p[0][1] + b*p[1][1] + c*p[2][1] + d*p[3][1]);
+					float dz = k + 0.5f - (a*p[0][2] + b*p[1][2] + c*p[2][2] + d*p[3][2]);
+					float r = 0.7f + 4.6f*(float)Math.pow(u, 1.2);
+					float off = (float)Math.sqrt(dx*dx + dy*dy + dz*dz);
+					if (off - r < best - wide){ best = off; wide = r; at = t; }
+				}
+				if (best > wide) continue;
+				boolean inside = best < wide - 1.8f;
+				//open: empty down to the dark at the bottom of the mouth
+				if (inside && at < 0.3f) continue;
+				//the lip of the mouth is light, the wall behind it darkens towards the bottom
+				int texel = inside ? dark
+						: k >= 13 ? rim
+						: at < 0.4f && best < wide - 0.9f ? (k >= 10 ? dim : dark)
+						: best < wide - 0.9f ? dim : skin[(int)(at*7) % 2];
+				set(v, i, h, k, texel);
+			}
+			meshes.put(key, m = volume(v));
+		}
+		emit(tx, m, px, x, y, z, cos, sin);
 	}
 
 	//a round cage like one for birds: a floor, upright bars, two hoops and a domed top
