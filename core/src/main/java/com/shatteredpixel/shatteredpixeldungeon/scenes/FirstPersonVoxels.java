@@ -18,13 +18,17 @@ class FirstPersonVoxels {
 	//ROUND: every row is round, depth = how deep compared with its width. FLAT: cut out, depth pixels thick.
 	//SQUARE: round with flat sides. ROLL: round about a lying axis. PAPER: a bent sheet.
 	//HEAD: thick where the picture is broad, thin at the handle. DRAWN: front and back shells, open at the collar.
-	enum Kind { BOX, CHEST, ROUND, FLAT, SQUARE, ROLL, PAPER, HEAD, OPEN }
+	enum Kind { BOX, CHEST, ROUND, FLAT, SQUARE, ROLL, PAPER, HEAD, OPEN, RELIEF }
 
 	//what is changed in the picture before it gets depth
-	enum Cut { NONE, BARREL, WOOD, WOOD_GREY, DROP, SMOOTH }
+	enum Cut { NONE, WOOD, WOOD_GREY, DROP, SMOOTH }
 
 	//where the chest of the game has its lock, in pixels of its frame
 	private static final int LOCK_LEFT = 6, LOCK_RIGHT = 9, LOCK_TOP = 7, LOCK_BOTTOM = 9;
+
+	//the columns of the picture of a chest that make up the wider front
+	static final int[] WIDE = {0, 1, 2, 3, 4, 4, 4, 5, 6, 7, 8, 9, 10, 11, 11, 11, 12, 13, 14, 15};
+	private static final int ADDED = 2;   //columns added left of the lock
 
 	private static class Mesh {
 		float[] corners;    //x, y, z in pixels, six corners a face
@@ -61,6 +65,29 @@ class FirstPersonVoxels {
 		emit(tx, m, px/fine, x, y, z, cos, sin);
 	}
 
+	//one frame of a creature: the picture with a little relief. mirrored: it looks the other way.
+	void creature( SmartTexture tx, RectF f, float px, float x, float y, float z, float cos, float sin, boolean mirrored ){
+		int left = Math.round(f.left*tx.width), top = Math.round(f.top*tx.height);
+		int fw = Math.round(f.width()*tx.width), fh = Math.round(f.height()*tx.height);
+		if (tx.bitmap == null || fw <= 0 || fh <= 0) return;
+		String key = "mob " + System.identityHashCode(tx) + " " + left + " " + top + " " + fw + " " + fh;
+		Mesh m = meshes.get(key);
+		if (m == null) meshes.put(key, m = build(tx, left, top, fw, fh, Kind.RELIEF, 2, ALL, Cut.NONE, 1));
+		this.mirrored = mirrored;
+		//the sole of the foot, not the lowest row of the frame, stands on the floor: as the flat picture did
+		int below = 0;
+		while (below < fh - 1 && empty(tx, left, top + fh - 1 - below, fw)) below++;
+		emit(tx, m, px, x, y + below*px, z, cos, sin);
+		this.mirrored = false;
+	}
+
+	private boolean mirrored;
+
+	private static boolean empty( SmartTexture tx, int left, int row, int fw ){
+		for (int i = 0; i < fw; i++) if ((tx.getPixel(left + i, row) >>> 24) >= 128) return false;
+		return true;
+	}
+
 	private void emit( SmartTexture tx, Mesh m, float px, float x, float y, float z, float cos, float sin ){
 
 		view.begin(tx);
@@ -69,7 +96,7 @@ class FirstPersonVoxels {
 			float u = (sx + 0.5f) / tx.width, v = (sy + 0.5f) / tx.height;
 			for (int k = 0; k < 6; k++){
 				int c = i*18 + k*3;
-				float mx = m.corners[c]*px, mz = m.corners[c+2]*px;
+				float mx = m.corners[c]*(mirrored ? -px : px), mz = m.corners[c+2]*px;
 				view.vertex(x + cos*mx - sin*mz, y + m.corners[c+1]*px, z + sin*mx + cos*mz, u, v, m.shade[i]);
 			}
 		}
@@ -122,10 +149,18 @@ class FirstPersonVoxels {
 				int p = tx.getPixel(left + i%fw, top + i/fw);
 				if (((p >> 16) & 0xFF) - (p & 0xFF) < (cut == Cut.WOOD ? 17 : 9)) on[i] = false;
 			}
-		} else if (cut == Cut.BARREL){
-			barrel(on, src, fw, fh);
 		} else if (cut == Cut.DROP){
 			drop(on, src, fw, fh);
+		}
+		if (kind == Kind.CHEST && fw == 16){
+			int wide = WIDE.length;
+			boolean[] wideOn = new boolean[wide*fh];
+			int[] wideSrc = new int[wide*fh];
+			for (int j = 0; j < fh; j++) for (int i = 0; i < wide; i++){
+				wideOn[i + j*wide] = on[WIDE[i] + j*fw];
+				wideSrc[i + j*wide] = src[WIDE[i] + j*fw];
+			}
+			on = wideOn; src = wideSrc; fw = wide;
 		}
 		//cut finer
 		for (int s = fine; s > 1; s /= 2){
@@ -174,6 +209,8 @@ class FirstPersonVoxels {
 				n = Math.round(2*depth*r*(float)Math.pow(Math.max(0, 1 - Math.pow(off/r, 6)), 1/6.0));
 			} else if (kind == Kind.PAPER){
 				n = 1;
+			} else if (kind == Kind.RELIEF){
+				n = 2;
 			} else if (kind == Kind.HEAD){
 				n = broad(on, i, j, fw, fh) ? Math.round(depth) : 2;
 			} else if (kind == Kind.ROUND){
@@ -182,10 +219,9 @@ class FirstPersonVoxels {
 				while (b < fw - 1 && on[b + 1 + j*fw]) b++;
 				float r = (b - a + 1)/2f, off = i + 0.5f - (a + b + 1)/2f;
 				n = Math.round(2*depth*(float)Math.sqrt(Math.max(0, r*r - off*off)));
-			} else if (kind == Kind.CHEST && j < LOCK_TOP){
-				//the lid curves towards the back and the front
-				float up = (LOCK_TOP - 0.5f - j) / (LOCK_TOP - highest + 0.5f);
-				n = 2*Math.round(depth/2 * (float)Math.sqrt(Math.max(0, 1 - 0.8f*up*up)));
+			} else if (kind == Kind.CHEST){
+				//only the two top rows of the lid step in, by the same amount front and back: no groove anywhere
+				n = Math.round(depth) - 2*Math.max(0, highest + 2 - j);
 			} else {
 				n = Math.round(depth);
 			}
@@ -208,18 +244,35 @@ class FirstPersonVoxels {
 			most += bent;
 		}
 
+		//creatures: a thin body with the legs one in front of the other and the arms forward
+		if (kind == Kind.RELIEF){
+			int tall = lowest - highest + 1;
+			for (int j = 0; j < fh; j++) for (int i = 0; i < fw; i++){
+				if (!on[i + j*fw]) continue;
+				int step = 0;
+				if (j > lowest - Math.max(2, tall/5)){
+					step = i + 0.5f < (from[j] + to[j] + 1)/2f ? 1 : -1;
+				} else if (j - highest >= tall*0.35f && j - highest <= tall*0.75f && to[j] - from[j] >= 5
+						&& (i < from[j] + 2 || i > to[j] - 2)){
+					step = 1;
+				}
+				bend[i + j*fw] = 1 + step;
+			}
+			most = 4;
+		}
+
 		int D = most + 1; //one spare layer in front for the lock
 		//the lock: the rows of the chest where its middle differs from the wood beside it. A mimic's is shorter.
 		boolean[] locks = new boolean[fw*fh];
 		if (kind == Kind.CHEST) for (int j = LOCK_TOP; j <= LOCK_BOTTOM && j < fh; j++){
 			if (tx.getPixel(left + LOCK_LEFT, top + j) == tx.getPixel(left + LOCK_LEFT - 2, top + j)) continue;
-			for (int i = LOCK_LEFT; i <= LOCK_RIGHT; i++) locks[i + j*fw] = true;
+			for (int i = LOCK_LEFT + ADDED; i <= LOCK_RIGHT + ADDED; i++) locks[i + j*fw] = true;
 		}
 		boolean[] full = new boolean[fw*fh*D];
 		int[] first = new int[fw*fh], last = new int[fw*fh];
 		for (int i = 0; i < fw*fh; i++){
 			if (deep[i] == 0) continue;
-			first[i] = kind == Kind.PAPER ? bend[i] : (most - deep[i])/2;
+			first[i] = kind == Kind.PAPER || kind == Kind.RELIEF ? bend[i] : (most - deep[i])/2;
 			last[i] = first[i] + deep[i] - 1;
 			//neighbours of a bent sheet stay joined
 			if (kind == Kind.PAPER && i % fw > 0 && deep[i-1] > 0){
@@ -253,7 +306,7 @@ class FirstPersonVoxels {
 			//back: the same, without the lock of a chest
 			if (k == 0 || !full[c + (k-1)*fw*fh]){
 				quad(corners, x0,y0,z0, x1,y0,z0, x1,y1,z0, x0,y1,z0);
-				texel.add(lock ? src[LOCK_LEFT - 1 + j*fw] : src[c]); shade.add(0.8f);
+				texel.add(lock ? src[LOCK_LEFT + ADDED - 1 + j*fw] : src[c]); shade.add(0.8f);
 			}
 			for (int side = -1; side <= 1; side += 2){
 				int n = i + side;
@@ -317,37 +370,6 @@ class FirstPersonVoxels {
 			if (full == 9) return true;
 		}
 		return false;
-	}
-
-	//a barrel: flat on the ground and on top, wide in the middle, not an egg
-	private static void barrel( boolean[] on, int[] src, int fw, int fh ){
-		int top = -1, bottom = 0, wide = 0;
-		int[] from = new int[fh], to = new int[fh];
-		for (int j = 0; j < fh; j++){
-			from[j] = fw; to[j] = -1;
-			for (int i = 0; i < fw; i++) if (on[i + j*fw]){ from[j] = Math.min(from[j], i); to[j] = i; }
-			if (to[j] < 0) continue;
-			if (top < 0) top = j;
-			bottom = j;
-			wide = Math.max(wide, to[j] - from[j] + 1);
-		}
-		if (top < 0) return;
-		int[] was = src.clone();
-		for (int j = top; j <= bottom; j++){
-			int edge = Math.min(j - top, bottom - j);
-			int w = wide - (edge == 0 ? 3 : edge == 1 ? 1 : 0);
-			int left = (fw - w)/2, a = from[j] + 1, b = Math.max(from[j] + 1, to[j] - 1);
-			for (int i = 0; i < fw; i++){
-				boolean in = i >= left && i < left + w;
-				if (in){
-					//the row of the picture stretched over the new width
-					int s = w < 2 ? a : a + (i - left)*(b - a)/(w - 1);
-					if (i == left || i == left + w - 1) s = from[j];
-					src[i + j*fw] = was[s + j*fw];
-				}
-				on[i + j*fw] = in;
-			}
-		}
 	}
 
 	//a drop of water: pointed at the top, round below
@@ -427,6 +449,36 @@ class FirstPersonVoxels {
 			meshes.put(key, m = volume(v));
 		}
 		emit(tx, m, px, x, y, z, cos, sin);
+	}
+
+	//a barrel, the same all round: straight hoops, flat below and on top. Colours from the middle of its tile.
+	void barrel( SmartTexture tx, RectF f, float px, float x, float y, float z ){
+		String key = "barrel " + System.identityHashCode(tx) + f.left + " " + f.top;
+		Mesh m = meshes.get(key);
+		if (m == null){
+			int left = Math.round(f.left*tx.width), top = Math.round(f.top*tx.height);
+			boolean[] on = shape(tx, left, top, N, N, AROUND);
+			int high = -1, low = 0;
+			for (int j = 0; j < N; j++) if (on[7 + j*N]){ if (high < 0) high = j; low = j; }
+			if (high < 0){ high = 2; low = 14; }
+			int rows = low - high + 1;
+			int[] v = new int[N*N*N];
+			java.util.Arrays.fill(v, -1);
+			for (int h = 0; h < rows; h++){
+				int edge = Math.min(h, rows - 1 - h);
+				float radius = edge == 0 ? 5.1f : edge < 3 ? 5.8f : 6.4f;
+				for (int i = 0; i < N; i++) for (int k = 0; k < N; k++){
+					float r = (float)Math.hypot(i - 7.5f, k - 7.5f);
+					if (r > radius) continue;
+					//the lid: its wood inside a rim of the outline colour
+					int row = h == rows - 1 ? high + (r > radius - 1.2f ? 0 : 2) : low - h;
+					int col = h == rows - 1 ? 7 : 5 + Math.min(3, Math.min(i, N - 1 - i));
+					v[i + h*N + k*N*N] = ((top + row) << 16) | (left + col);
+				}
+			}
+			meshes.put(key, m = volume(v));
+		}
+		emit(tx, m, px, x, y, z, 1, 0);
 	}
 
 	//a round cage like one for birds: a floor, upright bars, two hoops and a domed top
