@@ -396,7 +396,7 @@ public class FirstPersonView extends Gizmo {
 			return 0.15f + h.sprite.frame().height() * h.sprite.texture.height * PX*0.65f;
 		}
 		if (h.type == Heap.Type.TOMB) return 0.78f;
-		return h.type == Heap.Type.SKELETON || h.type == Heap.Type.REMAINS ? 0.3f : 0.66f;
+		return h.type == Heap.Type.SKELETON || h.type == Heap.Type.REMAINS ? 0.3f : 0.74f;
 	}
 
 	//hair lines that divide the floor into squares, and the way to a clicked square, slightly whitened
@@ -791,12 +791,12 @@ public class FirstPersonView extends Gizmo {
 
 	//a chest or what a chest pretends to be, from its picture
 	void chestModel( Image img, float x, float z, float cos, float sin ){
-		voxels.draw(img.texture, img.frame(), FirstPersonVoxels.Kind.CHEST, 10, FirstPersonVoxels.ALL, PX*0.72f, x, 0, z, cos, sin);
+		voxels.draw(img.texture, img.frame(), FirstPersonVoxels.Kind.CHEST, 13, FirstPersonVoxels.ALL, PX*0.8f, x, 0, z, cos, sin);
 	}
 
 	//for FirstPersonArt
 	void mimicModel( SmartTexture tx, RectF f ){
-		voxels.draw(tx, f, FirstPersonVoxels.Kind.CHEST, 10, FirstPersonVoxels.ALL, PX*0.72f, 0, 0, 0, 1, 0);
+		voxels.draw(tx, f, FirstPersonVoxels.Kind.CHEST, 13, FirstPersonVoxels.ALL, PX*0.8f, 0, 0, 0, 1, 0);
 	}
 
 	//graves and bones, from their pictures
@@ -1544,8 +1544,8 @@ public class FirstPersonView extends Gizmo {
 			front = new float[]{dz/len, -dx/len};
 		}
 		if (v.hurt > 0) { tg = 0.4f; tb = 0.4f; }
-		voxels.draw(m.sprite.texture, m.sprite.pose(v.moving, time), FirstPersonVoxels.Kind.CHEST, 10, FirstPersonVoxels.ALL,
-				PX*0.72f, x, 0, z, front[0], front[1]);
+		voxels.draw(m.sprite.texture, m.sprite.pose(v.moving, time), FirstPersonVoxels.Kind.CHEST, 13, FirstPersonVoxels.ALL,
+				PX*0.8f, x, 0, z, front[0], front[1]);
 		tr = tg = tb = 1f;
 	}
 

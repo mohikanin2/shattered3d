@@ -47,5 +47,9 @@ for file in sorted(os.listdir(pictures)):
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'page.html'), encoding='utf-8') as f:
     page = f.read()
 with open(os.path.join(out, 'index.html'), 'w', encoding='utf-8') as f:
-    f.write(page.replace('/*DATA*/[]', json.dumps(list(sections.values()), ensure_ascii=False)))
+    #every version of the game starts with no opinions
+    with open(os.path.join(repo, 'core/src/main/java/com/shatteredpixel/shatteredpixeldungeon/scenes/FirstPersonUpdate.java'),
+              encoding='utf-8') as u:
+        build = re.search(r'BUILD = (\d+)', u.read()).group(1)
+    f.write(page.replace('/*BUILD*/', build).replace('/*DATA*/[]', json.dumps(list(sections.values()), ensure_ascii=False)))
 print(sum(len(s[1]) for s in sections.values()), 'pictures')
