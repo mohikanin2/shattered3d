@@ -20,6 +20,9 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.hero.HeroAction;
 import com.shatteredpixel.shatteredpixeldungeon.items.KindOfWeapon;
 import com.shatteredpixel.shatteredpixeldungeon.levels.MiningLevel;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.CharSprite;
+import com.shatteredpixel.shatteredpixeldungeon.sprites.GhostSprite;
+import com.shatteredpixel.shatteredpixeldungeon.sprites.TormentedSpiritSprite;
+import com.shatteredpixel.shatteredpixeldungeon.sprites.WraithSprite;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.ItemSprite;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.ItemSpriteSheet;
 import com.shatteredpixel.shatteredpixeldungeon.ui.Icons;
@@ -81,6 +84,7 @@ import com.watabou.noosa.Image;
 import com.watabou.glwrap.Blending;
 import com.watabou.utils.RectF;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.WeakHashMap;
@@ -396,7 +400,7 @@ public class FirstPersonView extends Gizmo {
 			return 0.15f + h.sprite.frame().height() * h.sprite.texture.height * PX*0.65f;
 		}
 		if (h.type == Heap.Type.TOMB) return 0.78f;
-		return h.type == Heap.Type.SKELETON || h.type == Heap.Type.REMAINS ? 0.3f : 0.74f;
+		return h.type == Heap.Type.SKELETON || h.type == Heap.Type.REMAINS ? 0.3f : 0.66f;
 	}
 
 	//hair lines that divide the floor into squares, and the way to a clicked square, slightly whitened
@@ -638,6 +642,8 @@ public class FirstPersonView extends Gizmo {
 
 		squares(level, x0, x1, y0, y1);
 
+		//ghosts are see-through, so they are drawn after everything solid
+		ArrayList<Mob> ghosts = new ArrayList<>();
 		for (Mob m : level.mobs.toArray(new Mob[0])){
 			Vis v = vis(m);
 			advance(m, v, w);
@@ -646,6 +652,8 @@ public class FirstPersonView extends Gizmo {
 				if (m instanceof Mimic){
 					mimic(level, (Mimic)m, v);
 					if (m.alignment != Char.Alignment.NEUTRAL) marks(m, v);
+				} else if (ghostly(m.sprite)){
+					ghosts.add(m);
 				} else {
 					creature(m.sprite, v, m.flying, 0);
 					marks(m, v);
@@ -672,6 +680,11 @@ public class FirstPersonView extends Gizmo {
 			model(m.img.texture, m.img.frame(), PX*0.6f, 0.6f, m.img.frame().width()*m.img.texture.width/2f, m.img.frame().height()*m.img.texture.height/2f);
 		}
 		blobs(level, x0, x1, y0, y1);
+		for (Mob m : ghosts){
+			light(level, m.pos, m.pos % w, m.pos / w);
+			ghost(m.sprite, vis(m), m.flying);
+			marks(m, vis(m));
+		}
 		hand(level);
 		if (FirstPersonDebug.ON) FirstPersonDebug.frame(this);
 
@@ -765,7 +778,8 @@ public class FirstPersonView extends Gizmo {
 			kind = FirstPersonVoxels.Kind.FLAT; depth = 3;
 			cut = Math.min(4, (Dungeon.depth-1)/5) == 2 ? FirstPersonVoxels.Cut.WOOD_GREY : FirstPersonVoxels.Cut.WOOD;
 		} else if (region == 0){
-			fine = 2; cut = FirstPersonVoxels.Cut.BARREL;
+			voxels.barrel(tx, f, px, x, 0, z);
+			return;
 		} else if (region == 1){
 			voxels.cage(tx, f, px, x, 0, z);
 			return;
@@ -791,12 +805,12 @@ public class FirstPersonView extends Gizmo {
 
 	//a chest or what a chest pretends to be, from its picture
 	void chestModel( Image img, float x, float z, float cos, float sin ){
-		voxels.draw(img.texture, img.frame(), FirstPersonVoxels.Kind.CHEST, 13, FirstPersonVoxels.ALL, PX*0.8f, x, 0, z, cos, sin);
+		voxels.draw(img.texture, img.frame(), FirstPersonVoxels.Kind.CHEST, 12, FirstPersonVoxels.ALL, PX*0.68f, x, 0, z, cos, sin);
 	}
 
 	//for FirstPersonArt
 	void mimicModel( SmartTexture tx, RectF f ){
-		voxels.draw(tx, f, FirstPersonVoxels.Kind.CHEST, 13, FirstPersonVoxels.ALL, PX*0.8f, 0, 0, 0, 1, 0);
+		voxels.draw(tx, f, FirstPersonVoxels.Kind.CHEST, 12, FirstPersonVoxels.ALL, PX*0.68f, 0, 0, 0, 1, 0);
 	}
 
 	//graves and bones, from their pictures
@@ -1060,16 +1074,61 @@ public class FirstPersonView extends Gizmo {
 		tr = tg = tb = 1f;
 	}
 
+	static boolean ghostly( CharSprite s ){
+		return s instanceof GhostSprite || s instanceof WraithSprite || s instanceof TormentedSpiritSprite;
+	}
+
+	//See-through. The sad ghost shines as in the 2D game, inside a soft white glow.
+	void ghost( CharSprite s, Vis v, boolean flying ){
+		if (s.texture == null) return;
+		boolean shining = s instanceof GhostSprite;
+		Gdx.gl.glEnable(GL20.GL_BLEND);
+		Gdx.gl.glDepthMask(false);
+		if (shining){
+			Gdx.gl.glBlendColor(0, 0, 0, 0.45f);
+			Gdx.gl.glBlendFunc(GL20.GL_CONSTANT_ALPHA, GL20.GL_ONE);
+			float full = light;
+			light = 1f;
+			float mid = s.height()*PX/2 + (flying ? 0.25f : 0f), r = s.height()*PX*0.85f;
+			begin(glow());
+			billboard(v.x, v.z, -r, r, mid - r, mid + r, 0, 0, 1, 1);
+			end();
+			light = full;
+		}
+		//first only the depth of its front, so that its own back does not show through
+		Gdx.gl.glDepthMask(true);
+		Gdx.gl.glColorMask(false, false, false, false);
+		creature(s, v, flying, 0);
+		Gdx.gl.glColorMask(true, true, true, true);
+		Gdx.gl.glDepthFunc(GL20.GL_LEQUAL);
+		Gdx.gl.glBlendColor(0, 0, 0, shining ? 0.6f : 0.55f);
+		Gdx.gl.glBlendFunc(GL20.GL_CONSTANT_ALPHA, shining ? GL20.GL_ONE : GL20.GL_ONE_MINUS_CONSTANT_ALPHA);
+		creature(s, v, flying, 0);
+		Gdx.gl.glDepthFunc(GL20.GL_LESS);
+		Blending.useDefault();
+		Gdx.gl.glDisable(GL20.GL_BLEND);
+	}
+
+	//white in the middle, fading to nothing
+	private static SmartTexture glow(){
+		boolean fresh = !TextureCache.contains("fp_glow");
+		SmartTexture tx = TextureCache.create("fp_glow", 32, 32);
+		if (fresh){
+			for (int y = 0; y < 32; y++) for (int x = 0; x < 32; x++){
+				float d = (float)Math.hypot(x - 15.5f, y - 15.5f) / 15.5f;
+				int c = (int)(200 * Math.pow(Math.max(0, 1 - d), 1.5));
+				tx.bitmap.drawPixel(x, y, (c << 24) | (c << 16) | (c << 8) | 0xFF);
+			}
+			tx.bitmap(tx.bitmap);
+		}
+		return tx;
+	}
+
 	//one frame of a sprite, standing upright and facing the eyes, mirrored to look the way it is heading
 	void picture( SmartTexture tx, RectF f, float x, float y, float z, float cos, float sin ){
 		float dx = x - eyeX, dz = z - eyeY, len = Math.max(0.001f, (float)Math.hypot(dx, dz));
 		float rx = -dz/len, rz = dx/len;
-		float half = f.width()*tx.width*PX/2, high = f.height()*tx.height*PX;
-		boolean mirrored = cos*rx + sin*rz < 0;
-		begin(tx);
-		wallQuad(x - rx*half, z - rz*half, x + rx*half, z + rz*half, y, y + high,
-				mirrored ? f.right : f.left, mirrored ? f.left : f.right, f.bottom, f.top, 1f, 1f);
-		end();
+		voxels.creature(tx, f, PX, x, y, z, rx, rz, cos*rx + sin*rz < 0);
 	}
 
 	//health bar and the asleep / alert / lost signs
@@ -1544,8 +1603,8 @@ public class FirstPersonView extends Gizmo {
 			front = new float[]{dz/len, -dx/len};
 		}
 		if (v.hurt > 0) { tg = 0.4f; tb = 0.4f; }
-		voxels.draw(m.sprite.texture, m.sprite.pose(v.moving, time), FirstPersonVoxels.Kind.CHEST, 13, FirstPersonVoxels.ALL,
-				PX*0.8f, x, 0, z, front[0], front[1]);
+		voxels.draw(m.sprite.texture, m.sprite.pose(v.moving, time), FirstPersonVoxels.Kind.CHEST, 12, FirstPersonVoxels.ALL,
+				PX*0.68f, x, 0, z, front[0], front[1]);
 		tr = tg = tb = 1f;
 	}
 

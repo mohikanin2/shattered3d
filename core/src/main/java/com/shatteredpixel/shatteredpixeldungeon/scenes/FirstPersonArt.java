@@ -47,7 +47,7 @@ class FirstPersonArt {
 	static void frame( FirstPersonView view ) throws Exception {
 		frames++;
 		if (frames == 60) stageRoom();
-		if (frames == 150) { look(0); }
+		if (frames == 150) { look(0); FirstPersonView.look(0, -60); }
 		if (frames == 180) save("scene-1", 0, 0, Game.width, Game.height);
 		if (frames == 181) { look(1); }
 		if (frames == 210) save("scene-2", 0, 0, Game.width, Game.height);
@@ -73,7 +73,7 @@ class FirstPersonArt {
 		java.util.Collections.shuffle(free, new java.util.Random(3));
 		Heap.Type[] types = {Heap.Type.CHEST, Heap.Type.LOCKED_CHEST, Heap.Type.CRYSTAL_CHEST, Heap.Type.TOMB, Heap.Type.SKELETON, Heap.Type.HEAP, Heap.Type.HEAP, Heap.Type.HEAP};
 		String[] loot = {"Gold", "Gold", "Gold", "Gold", "Gold", "Gold", "potions.PotionOfHealing", "scrolls.ScrollOfIdentify"};
-		String[] mobs = {"Mimic", "Rat", "Gnoll", "Snake", "Crab"};
+		String[] mobs = {"Wraith", "npcs.Ghost", "Rat", "Mimic", "Gnoll"};
 		int i = 0;
 		for (int t = 0; t < types.length && i < free.size(); t++, i++){
 			Item it = (Item)Class.forName(ROOT + "items." + loot[t]).getDeclaredConstructor().newInstance();
@@ -125,7 +125,15 @@ class FirstPersonArt {
 				Mob m = (Mob)Class.forName(ROOT + "actors.mobs." + n).getDeclaredConstructor().newInstance();
 				final CharSprite s = m.sprite();
 				add("mob-" + n.replace("npcs.", ""), s.height()*1.3f/16f, true, v -> {
-					v.picture(s.texture, s.pose(false, 0), 0, 0, 0, 1, 0);
+					if (FirstPersonView.ghostly(s)){
+						//a see-through creature needs something behind it to be seen
+						Gdx.gl.glClearColor(0.29f, 0.27f, 0.25f, 1);
+						Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
+						FirstPersonView.Vis vis = new FirstPersonView.Vis();
+						v.ghost(s, vis, false);
+					} else {
+						v.picture(s.texture, s.pose(false, 0), 0, 0, 0, 1, 0);
+					}
 				});
 			} catch (Throwable e) {
 				System.out.println("FPART missing " + n + ": " + e);
@@ -136,7 +144,7 @@ class FirstPersonArt {
 		String[] chestNames = {"chest_WOODEN", "chest_GOLDEN", "chest_CRYSTAL_CHEST"};
 		for (int i = 0; i < chests.length; i++){
 			final ItemSprite img = new ItemSprite(chests[i]);
-			add("obj-" + chestNames[i], 0.95f, false, v -> v.chestModel(img, 0, 0, 1, 0)).of(img, px*0.8f);
+			add("obj-" + chestNames[i], 0.95f, false, v -> v.chestModel(img, 0, 0, 1, 0)).of(img, px*0.68f);
 		}
 		{
 			//a mimic in its chest disguise, with its shorter lock
@@ -182,7 +190,7 @@ class FirstPersonArt {
 	private static void picture( FirstPersonView view, Subject s ) throws Exception {
 		float size = Math.max(s.front ? 0.8f : 0.55f, s.height);
 		PerspectiveCamera cam = new PerspectiveCamera(30, SIZE, SIZE);
-		float dist = size*(s.front ? 2.5f : 3.1f), high = s.front ? 0.05f : 0.55f, turn = s.front ? 0f : 0.6f;
+		float dist = size*(s.front ? 2.5f : 3.1f), high = s.front ? 0.05f : 0.55f, turn = s.front ? 0.55f : 0.6f;
 		cam.near = 0.05f;
 		cam.far = 30f;
 		cam.position.set(dist*(float)(Math.sin(turn)*Math.cos(high)), s.height/2 + dist*(float)Math.sin(high), dist*(float)(Math.cos(turn)*Math.cos(high)));
@@ -206,16 +214,19 @@ class FirstPersonArt {
 	private static void front( FirstPersonView view, Subject s ){
 		int left = Math.round(s.frame.left*s.tx.width), top = Math.round(s.frame.top*s.tx.height);
 		int fw = Math.round(s.frame.width()*s.tx.width), fh = Math.round(s.frame.height()*s.tx.height);
+		//chests are wider than their picture
+		int[] column = new int[s.name.startsWith("obj-chest") ? FirstPersonVoxels.WIDE.length : fw];
+		for (int i = 0; i < column.length; i++) column[i] = column.length == fw ? i : FirstPersonVoxels.WIDE[i];
 		boolean[] on = FirstPersonVoxels.shape(s.tx, left, top, fw, fh, s.floor);
 		int lowest = 0;
 		for (int i = 0; i < on.length; i++) if (on[i]) lowest = i / fw;
 
-		OrthographicCamera cam = new OrthographicCamera(fw*s.px, (lowest + 1)*s.px);
+		OrthographicCamera cam = new OrthographicCamera(column.length*s.px, (lowest + 1)*s.px);
 		cam.position.set(0, (lowest + 1)*s.px/2, 10);
 		cam.near = 0.05f;
 		cam.far = 30f;
 		cam.update();
-		int w = fw*16, h = (lowest + 1)*16;
+		int w = column.length*16, h = (lowest + 1)*16;
 		Gdx.gl.glViewport(0, 0, w, h);
 		Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT);
 		view.studio(cam.combined);
@@ -224,11 +235,11 @@ class FirstPersonArt {
 
 		Pixmap p = Pixmap.createFromFrameBuffer(0, 0, w, h);
 		int wrong = 0, seen = 0;
-		for (int j = 0; j <= lowest; j++) for (int i = 0; i < fw; i++){
+		for (int j = 0; j <= lowest; j++) for (int i = 0; i < column.length; i++){
 			int got = p.getPixel(i*16 + 8, h - 1 - (j*16 + 8));
-			if (on[i + j*fw]){
+			if (on[column[i] + j*fw]){
 				seen++;
-				int want = s.tx.getPixel(left + i, top + j);
+				int want = s.tx.getPixel(left + column[i], top + j);
 				if (far(got >>> 24, want >> 16) || far(got >>> 16, want >> 8) || far(got >>> 8, want)) wrong++;
 			}
 		}
