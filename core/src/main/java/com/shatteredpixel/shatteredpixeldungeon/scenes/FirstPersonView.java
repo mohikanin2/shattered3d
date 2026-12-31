@@ -19,7 +19,6 @@ import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.HeroAction;
 import com.shatteredpixel.shatteredpixeldungeon.items.KindOfWeapon;
 import com.shatteredpixel.shatteredpixeldungeon.levels.MiningLevel;
-import com.shatteredpixel.shatteredpixeldungeon.levels.features.LevelTransition;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.CharSprite;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.ItemSprite;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.ItemSpriteSheet;
@@ -139,6 +138,7 @@ public class FirstPersonView extends Gizmo {
 		inst = this;
 		STATUSES.clear();
 		bigMap = false;
+		marked = -1;
 		DYING.clear();
 		MISSILES.clear();
 	}
@@ -217,15 +217,10 @@ public class FirstPersonView extends Gizmo {
 		auto = true;
 	}
 
+	//Walking with the keys only walks. Picking up, opening and stairs need a click or space.
 	private void enter( Level level, Hero hero, int cell ){
 		if (GameScene.cancelCellSelector()) return;
-		LevelTransition tr = level.getTransition(cell);
-		if (tr != null && tr.type != LevelTransition.Type.REGULAR_EXIT){
-			//walking over the way up must not leave the floor; a click does that
-			hero.curAction = new HeroAction.Move(cell);
-		} else if (!hero.handle(cell)){
-			return;
-		}
+		hero.curAction = new HeroAction.Move(cell);
 		hero.ready = false;
 		hero.next();
 	}
@@ -250,7 +245,8 @@ public class FirstPersonView extends Gizmo {
 			if (x < 0 || z < 0 || x >= w || z >= level.height() || y > WALL_H) break;
 			int c = (int)x + (int)z*w, t = level.map[c];
 			Heap h = level.heaps.get(c);
-			if (h != null && h.seen && y < 0.5f && Math.abs(x - (int)x - 0.5f) < 0.35f && Math.abs(z - (int)z - 0.5f) < 0.35f) return c;
+			if (h != null && h.seen && h.sprite != null && y < height(h)
+					&& Math.abs(x - (int)x - 0.5f) < 0.45f && Math.abs(z - (int)z - 0.5f) < 0.45f) return c;
 			if (y <= 0) return known(level, c) ? c : -1;
 			if (level.solid[c] && c != Dungeon.hero.pos){
 				if (t == Terrain.DOOR){
@@ -266,6 +262,12 @@ public class FirstPersonView extends Gizmo {
 		return choosing ? last : -1;
 	}
 
+	//how high a heap reaches, as it is drawn
+	private static float height( Heap h ){
+		float pixels = h.sprite.frame().height() * h.sprite.texture.height;
+		return h.type == Heap.Type.HEAP || h.type == Heap.Type.FOR_SALE ? 0.15f + pixels*PX*0.65f : 0.05f + pixels*PX*0.9f;
+	}
+
 	//hair lines that divide the floor into squares, and the way to a clicked square, slightly whitened
 	private void squares( Level level, int x0, int x1, int y0, int y1 ){
 		int w = level.width();
@@ -276,12 +278,12 @@ public class FirstPersonView extends Gizmo {
 		Gdx.gl.glBlendFunc(GL20.GL_CONSTANT_ALPHA, GL20.GL_ONE_MINUS_CONSTANT_ALPHA);
 		Gdx.gl.glDepthMask(false);
 
-		HeroAction action = Dungeon.hero.curAction;
-		if (auto && action != null && action.dst >= 0 && action.dst < level.length()){
+		int to = wayTo(level);
+		if (to != -1){
 			Gdx.gl.glBlendColor(0, 0, 0, 0.16f);
 			white.bind();
 			r.begin(proj, GL20.GL_TRIANGLES);
-			for (int c : way(level, Dungeon.hero.pos, action.dst)){
+			for (int c : way(level, Dungeon.hero.pos, to)){
 				int x = c % w, y = c / w;
 				float h = level.water[c] ? -0.05f : 0.006f;
 				quad(x, h, y,  x+1, h, y,  x+1, h, y+1,  x, h, y+1,  0, 0, 1, 1, 1f, 1f);
@@ -991,6 +993,15 @@ public class FirstPersonView extends Gizmo {
 
 	private static final int MAP_CELLS = 17;  //squares shown across the small map
 	private static boolean bigMap;            //the whole floor, opened by a click on the small map
+	private static int marked = -1;           //a square chosen on the map: only the way there is shown
+
+	//where the shown way leads, or -1
+	private static int wayTo( Level level ){
+		HeroAction action = Dungeon.hero.curAction;
+		if (auto && action != null && action.dst >= 0 && action.dst < level.length()) return action.dst;
+		if (marked == Dungeon.hero.pos || marked >= level.length()) marked = -1;
+		return marked;
+	}
 
 	//left, bottom (as OpenGL counts) and side length of the map, in pixels
 	private static int[] mapRect(){
@@ -1018,35 +1029,45 @@ public class FirstPersonView extends Gizmo {
 		return new float[]{(x0 + x1 + 1)/2f, (y0 + y1 + 1)/2f, Math.max(MAP_CELLS, Math.max(x1 - x0, y1 - y0) + 3)};
 	}
 
+	static int marked(){
+		return marked;
+	}
+
+	static float[] mapPoint( int c ){
+		int[] box = mapRect();
+		float[] view = inst.mapView(Dungeon.level);
+		int w = Dungeon.level.width();
+		return new float[]{box[0] + (c % w + 0.5f - view[0] + view[2]/2) / view[2] * box[2],
+				Game.height - box[1] - box[2] + (c / w + 0.5f - view[1] + view[2]/2) / view[2] * box[2]};
+	}
+
 	static boolean mapOpen(){
 		return bigMap;
 	}
 
-	//A click that belongs to the map: -2 it is not one, -1 the map took it, else the square to walk to.
-	static int mapClick( float screenX, float screenY ){
+	//A click on the map never walks: it opens the map or marks a square. False: the click was not for the map.
+	static boolean mapClick( float screenX, float screenY ){
 		Level level = Dungeon.level;
-		if (inst == null || level == null) return -2;
+		if (inst == null || level == null) return false;
 		int[] box = mapRect();
 		float px = screenX - box[0], py = screenY - (Game.height - box[1] - box[2]);
 		boolean inside = px >= 0 && py >= 0 && px < box[2] && py < box[2];
 		if (!bigMap){
-			if (!inside) return -2;
-			bigMap = true;
-			return -1;
+			if (inside) bigMap = true;
+			return inside;
 		}
 		if (!inside){
 			bigMap = false;
-			return -1;
+			return true;
 		}
 		float[] view = inst.mapView(level);
 		int x = (int)Math.floor(view[0] - view[2]/2 + px / box[2] * view[2]);
 		int y = (int)Math.floor(view[1] - view[2]/2 + py / box[2] * view[2]);
-		if (x < 0 || y < 0 || x >= level.width() || y >= level.height()) return -1;
+		if (x < 0 || y < 0 || x >= level.width() || y >= level.height()) return true;
 		int c = x + y*level.width();
-		//unexplored squares and walls: the map stays open
-		if (!known(level, c) || (level.solid[c] && !level.passable[c])) return -1;
-		bigMap = false;
-		return c;
+		//unexplored squares and walls are ignored; a second click on the mark removes it
+		if (known(level, c) && (!level.solid[c] || level.passable[c])) marked = marked == c ? -1 : c;
+		return true;
 	}
 
 	private void minimap( Level level ){
@@ -1096,12 +1117,12 @@ public class FirstPersonView extends Gizmo {
 
 		//the shortest way to the chosen square
 		light = 1f;
-		HeroAction action = Dungeon.hero.curAction;
-		if (auto && action != null && action.dst >= 0 && action.dst < level.length()){
+		int to = wayTo(level);
+		if (to != -1){
 			begin(TextureCache.createSolid(0xFFFFFFFF));
 			tr = 1f; tg = 0.85f; tb = 0.2f;
-			for (int c : way(level, Dungeon.hero.pos, action.dst)){
-				float a = c == action.dst ? 0.1f : 0.32f;
+			for (int c : way(level, Dungeon.hero.pos, to)){
+				float a = c == to ? 0.1f : 0.32f;
 				flatQuad(c % w + a, c / w + a, 1 - 2*a, 1 - 2*a, 0, 0, 1, 1);
 			}
 			tr = tg = tb = 1f;

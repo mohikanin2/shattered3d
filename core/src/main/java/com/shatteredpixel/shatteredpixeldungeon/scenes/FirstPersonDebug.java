@@ -168,6 +168,7 @@ class FirstPersonDebug {
 		Level l = Dungeon.level;
 		int w = l.width(), pos = Dungeon.hero.pos;
 		wait += Game.elapsed;
+		if (stage >= 8) { more(); return; }
 		switch (stage){
 			case 0:
 				if (wait < 2f) return;
@@ -261,13 +262,106 @@ class FirstPersonDebug {
 				int cell = FirstPersonView.pick(q[0], q[1], false);
 				if (cell != rat.pos) { System.out.println("FPTEST info cell " + cell + " hero " + pos + " rat " + rat.pos + " w " + w + " fov " + l.heroFOV[rat.pos] + " shown " + rat.sprite.visible + " screen " + q[0] + "," + q[1] + " terrain " + (cell < 0 ? -1 : l.map[cell])); shot("rat"); check("pointer over the rat gives its square", false); end(); return; }
 				if (l.adjacent(pos, rat.pos) && startHP == 0) { startHP = rat.HP; shot("fight"); }
-				if (rat.HP < 40) { check("a click on the rat hits it", true); end(); return; }
+				if (rat.HP < 40) {
+					check("a click on the rat hits it", true);
+					rat.sprite.killAndErase(); rat.destroy();
+					next(); return;
+				}
 				System.out.println("FPTEST info dist " + l.distance(pos, rat.pos) + " hero " + pos + " rat " + rat.pos + " hp " + rat.HP + " action " + Dungeon.hero.curAction);
 				if (++clicks > 25) { check("a click on the rat hits it", false); end(); return; }
 				FirstPersonView.clicked();
 				GameScene.handleCell(cell);
 				break;
 			}
+		}
+	}
+
+	private static void space(){
+		com.watabou.input.KeyEvent.addKeyEvent(new com.watabou.input.KeyEvent(com.badlogic.gdx.Input.Keys.SPACE, true));
+		com.watabou.input.KeyEvent.addKeyEvent(new com.watabou.input.KeyEvent(com.badlogic.gdx.Input.Keys.SPACE, false));
+	}
+
+	private static int thing = -1;
+
+	private static void more(){
+		Level l = Dungeon.level;
+		int w = l.width(), pos = Dungeon.hero.pos;
+		switch (stage){
+			case 8: {
+				if (wait < 1f || !Dungeon.hero.ready) return;
+				for (int d : new int[]{-1, 1, -w, w}) if (free(l, pos + d)) thing = pos + d;
+				if (thing == -1) { check("room for an item", false); end(); return; }
+				l.drop(new com.shatteredpixel.shatteredpixeldungeon.items.Gold(10), thing);
+				Dungeon.observe();
+				FirstPersonView.aimAt(thing % w + 0.5f, thing / w + 0.5f);
+				next(); break;
+			}
+			case 9: {
+				if (wait < 0.5f) return;
+				float[] q = FirstPersonView.onScreen(thing % w + 0.5f, 0.45f, thing / w + 0.5f);
+				check("pointing at the top of an item gives its square", FirstPersonView.pick(q[0], q[1], false) == thing);
+				next(); break;
+			}
+			case 10:
+				if (pos != thing && wait < 1f) { FirstPersonView.control(1, 0, 0); return; }
+				if (wait < 1.5f) return;
+				check("walking with the keys picks nothing up", pos == thing && l.heaps.get(thing) != null);
+				space(); next(); break;
+			case 11:
+				if (wait < 1.5f) return;
+				check("space picks the item up", l.heaps.get(thing) == null);
+				thing = -1;
+				for (int d : new int[]{-1, 1, -w, w}) if (free(l, pos + d)) thing = pos + d;
+				if (thing == -1) { check("room for a chest", false); end(); return; }
+				com.shatteredpixel.shatteredpixeldungeon.items.Heap h = l.drop(new com.shatteredpixel.shatteredpixeldungeon.items.Gold(5), thing);
+				h.type = com.shatteredpixel.shatteredpixeldungeon.items.Heap.Type.CHEST;
+				h.sprite.view(h).place(thing);
+				Dungeon.observe();
+				FirstPersonView.aimAt(thing % w + 0.5f, thing / w + 0.5f);
+				next(); break;
+			case 12: {
+				if (wait < 0.5f) return;
+				float[] q = FirstPersonView.onScreen(thing % w + 0.5f, 0.6f, thing / w + 0.5f);
+				int cell = FirstPersonView.pick(q[0], q[1], false);
+				check("pointing at the top of a chest gives its square", cell == thing);
+				startPos = pos;
+				GameScene.handleCell(cell);
+				next(); break;
+			}
+			case 13:
+				if (wait < 3f) return;
+				check("a click opens the chest without walking round it",
+						pos == startPos && l.heaps.get(thing) != null && l.heaps.get(thing).type == com.shatteredpixel.shatteredpixeldungeon.items.Heap.Type.HEAP);
+				goal = farthest(l, pos, 4);
+				if (!FirstPersonView.mapOpen()){
+					int[] corner = {Game.width - 60, (int)(Game.height*0.25f)};
+					check("a click on the small map opens the large one", FirstPersonView.mapClick(corner[0], corner[1]) && FirstPersonView.mapOpen());
+				}
+				next(); break;
+			case 14: {
+				if (wait < 0.5f) return;
+				float[] q = FirstPersonView.mapPoint(goal);
+				FirstPersonView.mapClick(q[0], q[1]);
+				startPos = pos;
+				next(); break;
+			}
+			case 15:
+				if (wait < 1.5f) return;
+				shot("map");
+				check("a click on the map only marks the way", FirstPersonView.marked() == goal && pos == startPos);
+				FirstPersonView.mapClick(1, 1);
+				Dungeon.hero.pos = l.exit();
+				Dungeon.hero.sprite.place(l.exit());
+				Dungeon.observe();
+				next(); break;
+			case 16:
+				if (wait < 1.5f) return;
+				check("standing on the stairs does nothing by itself", Dungeon.depth == 1);
+				space(); next(); break;
+			case 17:
+				if (wait < 4f) return;
+				check("space takes the stairs, floor " + Dungeon.depth, Dungeon.depth == 2);
+				end(); break;
 		}
 	}
 
