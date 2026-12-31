@@ -35,7 +35,11 @@ import com.watabou.input.KeyBindings;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Actor;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Char;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
-import com.shatteredpixel.shatteredpixeldungeon.items.Gold;
+import com.shatteredpixel.shatteredpixeldungeon.items.armor.Armor;
+import com.shatteredpixel.shatteredpixeldungeon.items.artifacts.Artifact;
+import com.shatteredpixel.shatteredpixeldungeon.items.journal.Guidebook;
+import com.shatteredpixel.shatteredpixeldungeon.items.keys.Key;
+import com.shatteredpixel.shatteredpixeldungeon.items.rings.Ring;
 import com.shatteredpixel.shatteredpixeldungeon.items.Heap;
 import com.shatteredpixel.shatteredpixeldungeon.items.scrolls.Scroll;
 import com.shatteredpixel.shatteredpixeldungeon.items.Item;
@@ -138,7 +142,7 @@ public class FirstPersonView extends Gizmo {
 	public static final float STEP = 0.22f;     //seconds the hero takes for one square
 	private static final float SWING = 0.3f;
 
-	private final FirstPersonModels models = new FirstPersonModels(this);
+	private final FirstPersonVoxels voxels = new FirstPersonVoxels(this);
 
 	public FirstPersonView(){
 		inst = this;
@@ -558,7 +562,7 @@ public class FirstPersonView extends Gizmo {
 
 		for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++){
 			int c = x + y*w, t = level.map[c];
-			if (!known(level, c) || !(furnished(t) || t == Terrain.PEDESTAL || t == Terrain.WELL || t == Terrain.EMPTY_WELL)) continue;
+			if (!known(level, c) || !furnished(t)) continue;
 			light(level, c, x, y);
 			thing(level, c, x, y, t);
 		}
@@ -708,41 +712,61 @@ public class FirstPersonView extends Gizmo {
 		return DungeonTileSheet.getVisualWithAlts(v == null ? DungeonTileSheet.FLOOR : v, pos);
 	}
 
-	//what stands on a square and never moves
+	//what stands on a square and never moves, made from its tile
 	private void thing( Level level, int c, int x, int y, int t ){
-		float cx = x + 0.5f, cz = y + 0.5f;
-		int w = level.width();
-		if (t == Terrain.PEDESTAL)        { models.pedestal(cx, cz); return; }
-		if (t == Terrain.WELL || t == Terrain.EMPTY_WELL) { models.well(cx, cz, t == Terrain.WELL); return; }
-		models.shadow(cx, cz, 0.42f);
-		if (t == Terrain.ALCHEMY)         models.cauldron(cx, cz, time);
-		else if (t == Terrain.BARRICADE){
-			boolean alongX = wall(level, x-1, y) || wall(level, x+1, y);
-			models.barricade(cx, cz, alongX ? 1 : 0, alongX ? 0 : 1);
-		} else if (t == Terrain.STATUE || t == Terrain.STATUE_SP){
-			//faces the open side
-			float cos = 1, sin = 0;
-			if (!level.solid[c + w])      { cos = 1;  sin = 0; }
-			else if (!level.solid[c - w]) { cos = -1; sin = 0; }
-			else if (!level.solid[c + 1]) { cos = 0;  sin = -1; }
-			else if (!level.solid[c - 1]) { cos = 0;  sin = 1; }
-			models.statue(cx, cz, cos, sin, t == Terrain.STATUE_SP ? 0xF0E4C8 : 0xE0E0DC);
-		} else if (t == Terrain.REGION_DECO || t == Terrain.REGION_DECO_ALT){
-			decoration(Math.min(4, (Dungeon.depth-1)/5), cx, cz);
-		} else if (level instanceof MiningLevel && t == Terrain.MINE_CRYSTAL){
-			models.crystals(cx, cz, c);
-		} else if (level instanceof MiningLevel && t == Terrain.MINE_BOULDER){
-			models.boulder(cx, cz, c);
+		int tile = visual(DungeonTileSheet.directFlatVisuals.get(t), c);
+		float cos = 1, sin = 0;
+		if (t == Terrain.BARRICADE){
+			//across the passage
+			if (!(wall(level, x-1, y) || wall(level, x+1, y))){ cos = 0; sin = 1; }
+		} else {
+			float[] front = facing(level, c);
+			cos = front[0]; sin = front[1];
 		}
+		if (t == Terrain.ALCHEMY){
+			//its middle is see-through in the game too: the water of the floor shows there
+			SmartTexture water = TextureCache.get(level.waterTex());
+			begin(water);
+			float p = PX*0.95f, mx = x + 0.5f, mz = y + 0.5f;
+			wallQuad(mx - cos*4*p, mz - sin*4*p, mx + cos*4*p, mz + sin*4*p, 7*p, 13*p, 0, 0.25f, 0.25f, 0, 1f, 1f);
+			end();
+		}
+		boolean deco = t == Terrain.REGION_DECO || t == Terrain.REGION_DECO_ALT;
+		tileModel(TextureCache.get(level.tilesTex()), tile, t, deco ? Math.min(4, (Dungeon.depth-1)/5) : -1, x + 0.5f, y + 0.5f, cos, sin);
 	}
 
-	//sewers, prison, caves, city, halls
-	void decoration( int region, float x, float z ){
-		if (region == 0)      models.barrel(x, z);
-		else if (region == 1) models.cage(x, z);
-		else if (region == 2) models.ironBox(x, z);
-		else if (region == 3) models.urn(x, z);
-		else                  models.grave(x, z, 1, 0, 0x8A7878);
+	//the shape of each kind of furniture. region (sewers, prison, caves, city, halls) matters for decorations only
+	void tileModel( SmartTexture tx, int tile, int t, int region, float x, float z, float cos, float sin ){
+		FirstPersonVoxels.Kind kind = FirstPersonVoxels.Kind.ROUND;
+		float depth = 1f;
+		if (t == Terrain.STATUE || t == Terrain.STATUE_SP) depth = 0.6f;
+		else if (t == Terrain.BARRICADE)                   { kind = FirstPersonVoxels.Kind.FLAT; depth = 3; }
+		else if (region == 2)                              { kind = FirstPersonVoxels.Kind.BOX; depth = 12; }
+		else if (region == 4)                              { kind = FirstPersonVoxels.Kind.FLAT; depth = 5; }
+		RectF f = tx.uvRectBySize(tile % 16 * 16, tile / 16 * 16, 16, 16);
+		voxels.draw(tx, f, kind, depth, region == 1 ? FirstPersonVoxels.THROUGH : FirstPersonVoxels.AROUND, PX*0.95f, x, 0, z, cos, sin);
+	}
+
+	//the direction of an open neighbouring square, as cosine and sine of the turn
+	private static float[] facing( Level level, int c ){
+		int w = level.width();
+		if (!level.solid[c + w]) return new float[]{1, 0};
+		if (!level.solid[c - w]) return new float[]{-1, 0};
+		if (!level.solid[c + 1]) return new float[]{0, -1};
+		if (!level.solid[c - 1]) return new float[]{0, 1};
+		return new float[]{1, 0};
+	}
+
+	//a chest or what a chest pretends to be, from its picture
+	void chestModel( Image img, float x, float z, float cos, float sin ){
+		voxels.draw(img.texture, img.frame(), FirstPersonVoxels.Kind.CHEST, 10, FirstPersonVoxels.ALL, PX*0.72f, x, 0, z, cos, sin);
+	}
+
+	//graves and bones, from their pictures
+	void remainsModel( Image img, Heap.Type type, float x, float z, float cos, float sin ){
+		boolean tomb = type == Heap.Type.TOMB;
+		voxels.draw(img.texture, img.frame(), tomb ? FirstPersonVoxels.Kind.FLAT : FirstPersonVoxels.Kind.ROUND,
+				tomb ? 4 : 0.5f, FirstPersonVoxels.ALL, PX*0.8f, x, 0, z, cos, sin);
 	}
 
 	private static boolean furnished( int t ){
@@ -992,7 +1016,6 @@ public class FirstPersonView extends Gizmo {
 		float bob = v.moving ? 0.05f * Math.abs((float)Math.sin(v.gait)) : 0f;
 		if (flying) bob += 0.25f + 0.05f * (float)Math.sin(time*4f);
 		float x = v.x + cos*lunge, z = v.z + sin*lunge;
-		models.shadow(x, z, Math.min(0.45f, s.width()*PX*0.35f));
 		if (v.hurt > 0) { tg = 0.4f; tb = 0.4f; }
 		picture(s.texture, s.pose(v.moving, time), x, bob - gone*0.8f, z, cos, sin);
 		tr = tg = tb = 1f;
@@ -1425,63 +1448,36 @@ public class FirstPersonView extends Gizmo {
 		int w = level.width(), pos = h.pos;
 		float x = pos % w + 0.5f, z = pos / w + 0.5f;
 		if (h.type == Heap.Type.HEAP || h.type == Heap.Type.FOR_SALE){
-			loose(h.sprite, h.peek(), x, level.map[pos] == Terrain.PEDESTAL ? 0.28f : 0f, z, pos);
+			loose(h.sprite, h.peek(), x, 0, z, pos);
 			return;
 		}
 		//the front looks at an open neighbouring square
-		float cos = 1, sin = 0;
-		if (!level.solid[pos + w])      { cos = 1;  sin = 0; }
-		else if (!level.solid[pos - w]) { cos = -1; sin = 0; }
-		else if (!level.solid[pos + 1]) { cos = 0;  sin = -1; }
-		else if (!level.solid[pos - 1]) { cos = 0;  sin = 1; }
-		models.shadow(x, z, 0.44f);
-		if (h.type == Heap.Type.TOMB)              models.grave(x, z, cos, sin, 0xC8C8C0);
-		else if (h.type == Heap.Type.SKELETON)     models.bones(x, z, cos, sin, false);
-		else if (h.type == Heap.Type.REMAINS)      models.bones(x, z, cos, sin, true);
-		else models.chest(x, z, cos, sin, h.type == Heap.Type.LOCKED_CHEST ? FirstPersonModels.Chest.GOLDEN
-				: h.type == Heap.Type.CRYSTAL_CHEST ? FirstPersonModels.Chest.CRYSTAL_CHEST : FirstPersonModels.Chest.WOODEN);
+		float[] front = facing(level, pos);
+		if (h.type == Heap.Type.TOMB || h.type == Heap.Type.SKELETON || h.type == Heap.Type.REMAINS){
+			remainsModel(h.sprite, h.type, x, z, front[0], front[1]);
+		} else {
+			chestModel(h.sprite, x, z, front[0], front[1]);
+		}
 	}
 
 	//an item on the floor. It lies still, turned in a way of its own.
 	void loose( Image img, Item it, float x, float y, float z, int seed ){
 		float a = seed*2.4f;
-		models.shadow(x, z, 0.22f);
-		if (it instanceof Gold)        models.coins(x, y, z, seed);
-		else if (it instanceof Potion) models.potion(x, y, z, colour(img));
-		else if (it instanceof Scroll) models.scroll(x, y, z, (float)Math.cos(a), (float)Math.sin(a));
-		else {
-			upright(x, y + 0.06f, z, (float)Math.cos(a), (float)Math.sin(a));
-			item(img, it, PX*0.65f);
-		}
-	}
-
-	//the strongest colour of an item's picture
-	private int colour( Image img ){
-		RectF f = img.frame();
-		int left = Math.round(f.left*img.texture.width), top = Math.round(f.top*img.texture.height);
-		int fw = Math.round(f.width()*img.texture.width), fh = Math.round(f.height()*img.texture.height);
-		int best = 0xC0C0C0, score = -1;
-		for (int j = 0; j < fh; j++) for (int i = 0; i < fw; i++){
-			int p = img.texture.getPixel(left + i, top + j);
-			if ((p >>> 24) < 128) continue;
-			int r = (p >> 16) & 0xFF, g = (p >> 8) & 0xFF, b = p & 0xFF;
-			int max = Math.max(r, Math.max(g, b)), v = (max - Math.min(r, Math.min(g, b)))*2 + max;
-			if (v > score){ score = v; best = p & 0xFFFFFF; }
-		}
-		return best;
+		FirstPersonVoxels.Kind kind = FirstPersonVoxels.Kind.ROUND;
+		float depth = 0.7f;
+		if (it instanceof Weapon && !upright(it.image()) && !(it instanceof ThrowingStone)){ kind = FirstPersonVoxels.Kind.FLAT; depth = 1; }
+		else if (it instanceof Key)                             { kind = FirstPersonVoxels.Kind.FLAT; depth = 1; }
+		else if (it instanceof Ring || it instanceof Artifact)  { kind = FirstPersonVoxels.Kind.FLAT; depth = 2; }
+		else if (it instanceof Guidebook)                       { kind = FirstPersonVoxels.Kind.BOX; depth = 4; }
+		else if (it instanceof Armor)                           depth = 0.45f;
+		else if (it instanceof Potion || it instanceof Scroll || it instanceof Bomb) depth = 1f;
+		voxels.draw(img.texture, img.frame(), kind, depth, FirstPersonVoxels.ALL, PX*0.65f, x, y, z, (float)Math.cos(a), (float)Math.sin(a));
 	}
 
 	private void mimic( Level level, Mob m ){
 		int w = level.width(), pos = m.pos;
-		float x = pos % w + 0.5f, z = pos / w + 0.5f, cos = 1, sin = 0;
-		if (!level.solid[pos + w])      { cos = 1;  sin = 0; }
-		else if (!level.solid[pos - w]) { cos = -1; sin = 0; }
-		else if (!level.solid[pos + 1]) { cos = 0;  sin = -1; }
-		else if (!level.solid[pos - 1]) { cos = 0;  sin = 1; }
-		models.shadow(x, z, 0.44f);
-		String kind = m.getClass().getSimpleName();
-		models.chest(x, z, cos, sin, kind.startsWith("Golden") ? FirstPersonModels.Chest.GOLDEN
-				: kind.startsWith("Crystal") ? FirstPersonModels.Chest.CRYSTAL_CHEST : FirstPersonModels.Chest.WOODEN);
+		float[] front = facing(level, pos);
+		chestModel(m.sprite, pos % w + 0.5f, pos / w + 0.5f, front[0], front[1]);
 	}
 
 	//items lying around or shown in the gallery: vessels are round, books and scrolls thick, the rest rounded
@@ -1520,9 +1516,9 @@ public class FirstPersonView extends Gizmo {
 
 	//Furniture tiles are painted together with the floor below them. Pixels equal to a floor tile are left out.
 	private boolean cutFloor;
-	private static final int[] FLOORS = {DungeonTileSheet.FLOOR, DungeonTileSheet.FLOOR_ALT_1, DungeonTileSheet.FLOOR_ALT_2,
+	private static final int[] FLOORS = {DungeonTileSheet.FLOOR, DungeonTileSheet.FLOOR_DECO, DungeonTileSheet.GRASS, DungeonTileSheet.FLOOR_ALT_1, DungeonTileSheet.FLOOR_ALT_2,
 			DungeonTileSheet.FLOOR_SP, DungeonTileSheet.FLOOR_SP_ALT};
-	private static boolean floorPixel( SmartTexture tx, int x, int y, int p ){
+	static boolean floorPixel( SmartTexture tx, int x, int y, int p ){
 		for (int t : FLOORS) if (tx.getPixel(t % 16 * 16 + x, t / 16 * 16 + y) == p) return true;
 		return false;
 	}

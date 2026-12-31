@@ -28,7 +28,7 @@ things = {
 os.makedirs(os.path.join(out, 'img'), exist_ok=True)
 sections = {'scene': ('Widok w grze', []), 'obj': ('Rzeczy 3D', []), 'mob': ('Moby', []), 'item': ('Itemy', [])}
 for file in sorted(os.listdir(pictures)):
-    if not file.endswith('.png'):
+    if not file.endswith('.png') or file.endswith('~front.png'):
         continue
     ident = file[:-4]
     kind, name = ident.split('-', 1)
@@ -37,7 +37,12 @@ for file in sorted(os.listdir(pictures)):
              'mob': mobs.get(key, name), 'item': items.get(key, name)}[kind]
     safe = ident.replace('$', '_')
     shutil.copy(os.path.join(pictures, file), os.path.join(out, 'img', safe + '.png'))
-    sections[kind][1].append({'id': safe, 'name': label[:1].upper() + label[1:]})
+    entry = {'id': safe, 'name': label[:1].upper() + label[1:]}
+    front = os.path.join(pictures, ident + '~front.png')
+    if os.path.exists(front):
+        shutil.copy(front, os.path.join(out, 'img', safe + '~front.png'))
+        entry['front'] = True
+    sections[kind][1].append(entry)
 
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'page.html'), encoding='utf-8') as f:
     page = f.read()

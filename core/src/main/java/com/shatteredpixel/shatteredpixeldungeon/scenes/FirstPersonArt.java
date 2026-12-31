@@ -6,18 +6,27 @@ package com.shatteredpixel.shatteredpixeldungeon.scenes;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.GL20;
+import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.PerspectiveCamera;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.PixmapIO;
+import com.shatteredpixel.shatteredpixeldungeon.Assets;
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Actor;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
 import com.shatteredpixel.shatteredpixeldungeon.items.Heap;
 import com.shatteredpixel.shatteredpixeldungeon.items.Item;
 import com.shatteredpixel.shatteredpixeldungeon.levels.Level;
+import com.shatteredpixel.shatteredpixeldungeon.levels.Terrain;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.CharSprite;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.ItemSprite;
+import com.shatteredpixel.shatteredpixeldungeon.sprites.ItemSpriteSheet;
+import com.shatteredpixel.shatteredpixeldungeon.tiles.DungeonTileSheet;
+import com.watabou.gltextures.SmartTexture;
+import com.watabou.gltextures.TextureCache;
 import com.watabou.noosa.Game;
+import com.watabou.noosa.Image;
+import com.watabou.utils.RectF;
 
 import java.util.ArrayList;
 
@@ -27,8 +36,10 @@ class FirstPersonArt {
 	private static final String ROOT = "com.shatteredpixel.shatteredpixeldungeon.";
 	private static final int SIZE = 400;
 
-	private interface Drawing { void draw( FirstPersonView view, FirstPersonModels models ); }
-	private static class Subject { String name; float height; boolean front; Drawing drawing; }
+	private interface Drawing { void draw( FirstPersonView view ); }
+	private static class Subject { String name; float height; boolean front; Drawing drawing;
+		//the picture the model was made from, to compare its front with
+		SmartTexture tx; RectF frame; int floor; float px; }
 
 	private static final ArrayList<Subject> SUBJECTS = new ArrayList<>();
 	private static int frames, next;
@@ -85,10 +96,23 @@ class FirstPersonArt {
 		FirstPersonView.aimAt(spots[which] % w + 0.5f, spots[which] / w + 0.5f);
 	}
 
-	private static void add( String name, float height, boolean front, Drawing d ){
+	private static Added add( String name, float height, boolean front, Drawing d ){
 		Subject s = new Subject();
 		s.name = name; s.height = height; s.front = front; s.drawing = d;
 		SUBJECTS.add(s);
+		return (img, px) -> { s.tx = img.texture; s.frame = img.frame(); s.px = px; };
+	}
+
+	private interface Added { void of( Image img, float px ); }
+
+	private static void furniture( String name, String sheet, int tile, int terrain, int region ){
+		SmartTexture tx = TextureCache.get(sheet);
+		add(name, 1.2f, false, v -> v.tileModel(tx, tile, terrain, region, 0, 0, 1, 0));
+		Subject s = SUBJECTS.get(SUBJECTS.size() - 1);
+		s.tx = tx;
+		s.frame = tx.uvRectBySize(tile % 16 * 16, tile / 16 * 16, 16, 16);
+		s.floor = region == 1 ? FirstPersonVoxels.THROUGH : FirstPersonVoxels.AROUND;
+		s.px = 1.3f/16f*0.95f;
 	}
 
 	private static void list(){
@@ -100,33 +124,38 @@ class FirstPersonArt {
 			try {
 				Mob m = (Mob)Class.forName(ROOT + "actors.mobs." + n).getDeclaredConstructor().newInstance();
 				final CharSprite s = m.sprite();
-				add("mob-" + n.replace("npcs.", ""), s.height()*1.3f/16f, true, (v, md) -> {
-					md.shadow(0, 0, Math.min(0.45f, s.width()*1.3f/16f*0.35f));
+				add("mob-" + n.replace("npcs.", ""), s.height()*1.3f/16f, true, v -> {
 					v.picture(s.texture, s.pose(false, 0), 0, 0, 0, 1, 0);
 				});
 			} catch (Throwable e) {
 				System.out.println("FPART missing " + n + ": " + e);
 			}
 		}
-		for (FirstPersonModels.Chest kind : FirstPersonModels.Chest.values()){
-			add("obj-chest_" + kind.name(), 0.7f, false, (v, m) -> m.chest(0, 0, 1, 0, kind));
+		final float px = 1.3f/16f;
+		int[] chests = {ItemSpriteSheet.CHEST, ItemSpriteSheet.LOCKED_CHEST, ItemSpriteSheet.CRYSTAL_CHEST};
+		String[] chestNames = {"chest_WOODEN", "chest_GOLDEN", "chest_CRYSTAL_CHEST"};
+		for (int i = 0; i < chests.length; i++){
+			final ItemSprite img = new ItemSprite(chests[i]);
+			add("obj-" + chestNames[i], 0.75f, false, v -> v.chestModel(img, 0, 0, 1, 0)).of(img, px*0.72f);
 		}
-		add("obj-tomb", 0.8f, false, (v, m) -> m.grave(0, 0, 1, 0, 0xC8C8C0));
-		add("obj-skeleton", 0.4f, false, (v, m) -> m.bones(0, 0, 1, 0, false));
-		add("obj-remains", 0.4f, false, (v, m) -> m.bones(0, 0, 1, 0, true));
+		int[] graves = {ItemSpriteSheet.TOMB, ItemSpriteSheet.BONES, ItemSpriteSheet.REMAINS};
+		Heap.Type[] types = {Heap.Type.TOMB, Heap.Type.SKELETON, Heap.Type.REMAINS};
+		String[] graveNames = {"tomb", "skeleton", "remains"};
+		for (int i = 0; i < graves.length; i++){
+			final ItemSprite img = new ItemSprite(graves[i]);
+			final Heap.Type type = types[i];
+			add("obj-" + graveNames[i], type == Heap.Type.TOMB ? 0.95f : 0.6f, false, v -> v.remainsModel(img, type, 0, 0, 1, 0)).of(img, px*0.8f);
+		}
+		//furniture, from the tiles of each region
+		String[] sheets = {Assets.Environment.TILES_SEWERS, Assets.Environment.TILES_PRISON, Assets.Environment.TILES_CAVES,
+				Assets.Environment.TILES_CITY, Assets.Environment.TILES_HALLS};
 		String[] deco = {"barrel", "cage", "ironbox", "urn", "gravestone"};
-		float[] tall = {0.8f, 1.2f, 0.7f, 0.85f, 0.75f};
 		for (int i = 0; i < deco.length; i++){
-			final int region = i;
-			add("obj-" + deco[i], tall[i], false, (v, m) -> v.decoration(region, 0, 0));
+			furniture("obj-" + deco[i], sheets[i], DungeonTileSheet.FLAT_REGION_DECO, Terrain.REGION_DECO, i);
 		}
-		add("obj-statue", 1.35f, false, (v, m) -> m.statue(0, 0, 1, 0, 0xE0E0DC));
-		add("obj-cauldron", 0.9f, false, (v, m) -> m.cauldron(0, 0, 0.3f));
-		add("obj-barricade", 1.1f, false, (v, m) -> m.barricade(0, 0, 1, 0));
-		add("obj-crystals", 1.15f, false, (v, m) -> m.crystals(0, 0, 5));
-		add("obj-boulder", 0.75f, false, (v, m) -> m.boulder(0, 0, 5));
-		add("obj-pedestal", 0.4f, false, (v, m) -> m.pedestal(0, 0));
-		add("obj-well", 0.45f, false, (v, m) -> m.well(0, 0, true));
+		furniture("obj-statue", sheets[0], DungeonTileSheet.FLAT_STATUE, Terrain.STATUE, -1);
+		furniture("obj-cauldron", sheets[0], DungeonTileSheet.FLAT_ALCHEMY_POT, Terrain.ALCHEMY, -1);
+		furniture("obj-barricade", sheets[0], DungeonTileSheet.FLAT_BARRICADE, Terrain.BARRICADE, -1);
 
 		String[] items = ("Gold potions.PotionOfHealing potions.PotionOfStrength potions.PotionOfFrost scrolls.ScrollOfIdentify scrolls.ScrollOfUpgrade "
 				+ "weapon.melee.WornShortsword weapon.melee.Dagger weapon.melee.Spear weapon.melee.Longsword weapon.melee.WarHammer weapon.melee.RoundShield "
@@ -137,7 +166,7 @@ class FirstPersonArt {
 			try {
 				final Item it = (Item)Class.forName(ROOT + "items." + n).getDeclaredConstructor().newInstance();
 				final ItemSprite img = new ItemSprite(it.image());
-				add("item-" + n.substring(n.lastIndexOf('.') + 1), 0.8f, false, (v, m) -> v.loose(img, it, 0, 0, 0, 1));
+				add("item-" + n.substring(n.lastIndexOf('.') + 1), 0.7f, false, v -> v.loose(img, it, 0, 0, 0, 0)).of(img, 1.3f/16f*0.65f);
 			} catch (Throwable e) {
 				System.out.println("FPART missing " + n + ": " + e);
 			}
@@ -161,9 +190,51 @@ class FirstPersonArt {
 		Gdx.gl.glEnable(GL20.GL_DEPTH_TEST);
 		view.studio(cam.combined);
 		view.studioEye(0, 10);
-		s.drawing.draw(view, new FirstPersonModels(view));
+		s.drawing.draw(view);
 		save(s.name, 0, 0, SIZE, SIZE);
+		if (s.tx != null) front(view, s);
 		Gdx.gl.glViewport(0, 0, Game.width, Game.height);
+	}
+
+	//The model seen straight from the front, one picture pixel = 16 screen pixels. It must be the picture itself.
+	private static void front( FirstPersonView view, Subject s ){
+		int left = Math.round(s.frame.left*s.tx.width), top = Math.round(s.frame.top*s.tx.height);
+		int fw = Math.round(s.frame.width()*s.tx.width), fh = Math.round(s.frame.height()*s.tx.height);
+		boolean[] on = FirstPersonVoxels.shape(s.tx, left, top, fw, fh, s.floor);
+		int lowest = 0;
+		for (int i = 0; i < on.length; i++) if (on[i]) lowest = i / fw;
+
+		OrthographicCamera cam = new OrthographicCamera(fw*s.px, (lowest + 1)*s.px);
+		cam.position.set(0, (lowest + 1)*s.px/2, 10);
+		cam.near = 0.05f;
+		cam.far = 30f;
+		cam.update();
+		int w = fw*16, h = (lowest + 1)*16;
+		Gdx.gl.glViewport(0, 0, w, h);
+		Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT);
+		view.studio(cam.combined);
+		//fog off: it grows with the distance, and this camera has none
+		s.drawing.draw(view);
+
+		Pixmap p = Pixmap.createFromFrameBuffer(0, 0, w, h);
+		int wrong = 0, seen = 0;
+		for (int j = 0; j <= lowest; j++) for (int i = 0; i < fw; i++){
+			int got = p.getPixel(i*16 + 8, h - 1 - (j*16 + 8));
+			if (on[i + j*fw]){
+				seen++;
+				int want = s.tx.getPixel(left + i, top + j);
+				if (far(got >>> 24, want >> 16) || far(got >>> 16, want >> 8) || far(got >>> 8, want)) wrong++;
+			}
+		}
+		System.out.println("FPART front " + s.name + " wrong " + wrong + " of " + seen);
+		PixmapIO.writePNG(Gdx.files.absolute(DIR + "/" + s.name + "~front.png"), p, -1, true);
+		p.dispose();
+		Gdx.gl.glViewport(0, 0, Game.width, Game.height);
+	}
+
+	//the fog of the game takes a little light away
+	private static boolean far( int got, int want ){
+		return Math.abs((got & 0xFF) - (want & 0xFF)*0.93f) > 12 + (want & 0xFF)*0.05f;
 	}
 
 	private static void save( String name, int x, int y, int w, int h ){
