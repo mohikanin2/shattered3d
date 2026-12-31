@@ -195,6 +195,9 @@ public class SPDAction extends GameAction {
 		//Note that user-entered bindings can override these individually, and that's fine.
 		KeyBindings.addHardBinding( Input.Keys.ALT_RIGHT, SPDAction.NONE );
 		KeyBindings.addHardBinding( Input.Keys.ENTER, SPDAction.NONE );
+
+		//the test mode inventory; without a binding the key would never reach the game
+		KeyBindings.addHardBinding( Input.Keys.T, SPDAction.NONE );
 	}
 
 	//we only save/loads keys which differ from the default configuration.
