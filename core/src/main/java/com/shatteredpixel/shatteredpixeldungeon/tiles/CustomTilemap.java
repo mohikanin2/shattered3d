@@ -67,6 +67,15 @@ public abstract class CustomTilemap implements Bundlable {
 		this.tileH = tileH;
 	}
 	
+	//for the first-person view, which lays the same tiles out in 3D
+	public int tileAt( int x, int y ){
+		return vis == null ? -1 : vis.tileData(x + y*tileW);
+	}
+
+	public com.watabou.gltextures.SmartTexture sheet(){
+		return com.watabou.gltextures.TextureCache.get(texture);
+	}
+
 	//utility method for getting data for a simple image
 	//assumes tileW and tileH have already been set
 	protected int[] mapSimpleImage(int txX, int txY, int texW){

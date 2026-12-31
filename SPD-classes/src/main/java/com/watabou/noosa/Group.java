@@ -36,6 +36,11 @@ public class Group extends Gizmo {
 	// than calling members.getSize()
 	public int length;
 	
+	//read access for renderers that show the same things another way
+	public synchronized Gizmo member( int i ){
+		return i < members.size() ? members.get(i) : null;
+	}
+
 	public Group() {
 		members = new ArrayList<>();
 		length = 0;

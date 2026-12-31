@@ -6,6 +6,16 @@
  */
 package com.shatteredpixel.shatteredpixeldungeon.scenes;
 
+import com.shatteredpixel.shatteredpixeldungeon.levels.CityBossLevel;
+import com.watabou.noosa.Visual;
+import com.watabou.noosa.PseudoPixel;
+import com.watabou.noosa.particles.Emitter;
+import com.watabou.noosa.Group;
+import com.shatteredpixel.shatteredpixeldungeon.tiles.CustomTilemap;
+import com.shatteredpixel.shatteredpixeldungeon.effects.BlobEmitter;
+import com.shatteredpixel.shatteredpixeldungeon.effects.Beam;
+import com.shatteredpixel.shatteredpixeldungeon.effects.Lightning;
+import com.shatteredpixel.shatteredpixeldungeon.effects.TargetedCell;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.PerspectiveCamera;
@@ -29,6 +39,10 @@ import com.shatteredpixel.shatteredpixeldungeon.sprites.ItemSprite;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.ItemSpriteSheet;
 import com.shatteredpixel.shatteredpixeldungeon.ui.Icons;
 import com.shatteredpixel.shatteredpixeldungeon.ui.RenderedTextBlock;
+import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.DM300;
+import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Pylon;
+import com.shatteredpixel.shatteredpixeldungeon.levels.CavesBossLevel;
+import com.watabou.utils.Rect;
 import com.watabou.utils.PathFinder;
 import com.watabou.noosa.Camera;
 import com.watabou.noosa.ColorBlock;
@@ -716,6 +730,10 @@ public class FirstPersonView extends Gizmo {
 			diagonal(m.dx, 0, m.dy, 0, 1, 0);
 			model(m.img.texture, m.img.frame(), PX*0.6f, 0.6f, m.img.frame().width()*m.img.texture.width/2f, m.img.frame().height()*m.img.texture.height/2f);
 		}
+		if (level instanceof CavesBossLevel) gate(level);
+		pylons(level);
+		if (Dungeon.bossLevel()) arena(level);
+		effects(level);
 		blobs(level, x0, x1, y0, y1);
 		for (Mob m : ghosts){
 			light(level, m.pos, m.pos % w, m.pos / w);
@@ -905,12 +923,17 @@ public class FirstPersonView extends Gizmo {
 		if (sunken(level, c)){
 			hollow(c, x, y);
 		} else if (t == Terrain.EXIT){
-			stairsDown(level, c, x, y);
+			int w = level.width();
+			boolean wide = level.map[c-1] == Terrain.EXIT || level.map[c+1] == Terrain.EXIT
+					|| (c >= w && level.map[c-w] == Terrain.EXIT) || (c + w < level.length() && level.map[c+w] == Terrain.EXIT);
+			if (wide) wideStairs(level, c, x, y);
+			else stairsDown(level, c, x, y);
 		} else if (!level.pit[c] && !level.water[c]){
 			int v;
 			if (door || prop || t == Terrain.ENTRANCE) v = visual(DungeonTileSheet.FLOOR, c);
 			else if (grass)     v = visual(DungeonTileSheet.GRASS, c);
 			else                v = visual(DungeonTileSheet.directVisuals.get(t, DungeonTileSheet.FLOOR), c);
+			if (t == Terrain.PEDESTAL && level instanceof CityBossLevel) v = visual(DungeonTileSheet.FLOOR, c);
 			tile(v);
 			quad(x, 0, y,  x+1, 0, y,  x+1, 0, y+1,  x, 0, y+1,  u0, v0, u1, v1, 1f, 1f);
 		}
@@ -1050,6 +1073,46 @@ public class FirstPersonView extends Gizmo {
 		wallQuad(d[0], d[1], e[0], e[1], -STAIR_DEEP - 0.4f, 0, u0, u1, v1, v0, 0.08f, 0.3f);
 		wallQuad(a[0], a[1], d[0], d[1], -STAIR_DEEP - 0.4f, 0, u0, u1, v1, v0, 0.08f, 0.3f);
 		wallQuad(b[0], b[1], e[0], e[1], -STAIR_DEEP - 0.4f, 0, u0, u1, v1, v0, 0.08f, 0.3f);
+	}
+
+	//a way down that takes up several squares is one broad flight of steps, each square drawing its part
+	private void wideStairs( Level level, int c, int x, int y ){
+		int w = level.width(), x0 = x, x1 = x, y0 = y, y1 = y;
+		while (x0 > 0 && level.map[x0-1 + y*w] == Terrain.EXIT) x0--;
+		while (x1 < w-1 && level.map[x1+1 + y*w] == Terrain.EXIT) x1++;
+		while (y0 > 0 && level.map[x + (y0-1)*w] == Terrain.EXIT) y0--;
+		while (y1 < level.height()-1 && level.map[x + (y1+1)*w] == Terrain.EXIT) y1++;
+		//one walks down from the side with open floor, by preference from the south
+		float[] front = {1, 0};
+		int index = y1 - y, length = y1 - y0 + 1;
+		boolean left = x == x0, right = x == x1;
+		if (y1 + 1 >= level.height() || level.solid[x + (y1+1)*w]){
+			if (y0 > 0 && !level.solid[x + (y0-1)*w]){
+				front = new float[]{-1, 0};
+				index = y - y0;
+				left = x == x1; right = x == x0;
+			}
+		}
+		float deep = Math.min(1.1f, 0.3f*length), rise = deep/(length*3);
+		int stone = DungeonTileSheet.getVisualWithAlts(DungeonTileSheet.FLAT_WALL, c);
+		for (int k = 0; k < 3; k++){
+			int n = index*3 + k;
+			float top = -(n + 1)*rise + 0.04f, shade = 1f - 0.75f*n/(length*3);
+			tile(stone);
+			u0 += (u1 - u0)*0.3f; v0 += (v1 - v0)*0.3f; u1 = u0 + 0.5f/texW; v1 = v0 + 0.5f/texH;
+			block(x, y, front, 0, k/3f, 1, (k+1)/3f, -deep - 0.4f, top, shade);
+			tile(visual(DungeonTileSheet.FLOOR, c));
+			//a light lip where the next step drops away, so every step can be told apart
+			block(x, y, front, 0, (k+1)/3f - 0.08f, 1, (k+1)/3f, top, top + 0.012f, shade*1.7f);
+		}
+		tile(stone);
+		float[] a = turned(x, y, front, 0, 0), b = turned(x, y, front, 0, 1);
+		float[] d = turned(x, y, front, 1, 0), e = turned(x, y, front, 1, 1);
+		if (left)  wallQuad(a[0], a[1], b[0], b[1], -deep - 0.4f, 0, u0, u1, v1, v0, 0.1f, 0.35f);
+		if (right) wallQuad(d[0], d[1], e[0], e[1], -deep - 0.4f, 0, u0, u1, v1, v0, 0.1f, 0.35f);
+		if (index == length - 1) wallQuad(b[0], b[1], e[0], e[1], -deep - 0.4f, 0, u0, u1, v1, v0, 0.05f, 0.25f);
+		if (left)  block(x, y, front, 0, 0, 0.09f, 1, 0, 0.12f, 1.25f);
+		if (right) block(x, y, front, 0.91f, 0, 1, 1, 0, 0.12f, 1.25f);
 	}
 
 	//the way back: steps up against a wall. The hero stands in front of them.
@@ -1554,12 +1617,292 @@ public class FirstPersonView extends Gizmo {
 		wallQuad(x + rightX*left, z + rightZ*left, x + rightX*right, z + rightZ*right, bottom, top, ua, ub, vb, va, 1f, 1f);
 	}
 
+	//the gate of the DM-300 arena: the 2D game paints it over the floor, here it stands as a real grate
+	private void gate( Level level ){
+		SmartTexture tx = TextureCache.get(Assets.Environment.CAVES_BOSS);
+		begin(tx);
+		Rect g = CavesBossLevel.gate;
+		int w = level.width(), cols = tx.width/16;
+		for (int x = g.left; x < g.right; x++){
+			int c = x + g.top*w;
+			if (!known(level, c)) continue;
+			light(level, c, x, g.top);
+			int i = x - g.left;
+			if (!level.solid[c]){
+				//broken: the stumps of the bars lie on the floor
+				tile(32 + i);
+				quad(x, 0.004f, g.top,  x+1, 0.004f, g.top,  x+1, 0.004f, g.top+1,  x, 0.004f, g.top+1,  u0, v0, u1, v1, 1f, 1f);
+				continue;
+			}
+			//every light pixel of its picture is iron, the dark ones are the gaps between the bars
+			int index = 40 + i, left = index % cols * 16, top = index / cols * 16;
+			for (int py = 0; py < 16; py++){
+				int from = -1;
+				for (int px = 0; px <= 16; px++){
+					boolean iron = false;
+					if (px < 16){
+						int p = tx.getPixel(left + px, top + py);
+						iron = (((p >> 16) & 0xFF)*3 + ((p >> 8) & 0xFF)*6 + (p & 0xFF)) / 10 > 70;
+					}
+					if (iron && from < 0) from = px;
+					if (!iron && from >= 0){
+						bar(x + from/16f, x + px/16f, (15 - py)/16f, (16 - py)/16f, g.top + 0.5f,
+								(left + from + 0.02f)/tx.width, (left + px - 0.02f)/tx.width,
+								(top + py + 0.02f)/tx.height, (top + py + 0.98f)/tx.height);
+						from = -1;
+					}
+				}
+			}
+		}
+		end();
+	}
+
+	private void bar( float l, float rt, float low, float high, float z, float ua, float ub, float va, float vb ){
+		float a = z - 0.07f, b = z + 0.07f;
+		wallQuad(l, a, rt, a, low, high, ua, ub, vb, va, 0.95f, 1.1f);
+		wallQuad(l, b, rt, b, low, high, ua, ub, vb, va, 0.95f, 1.1f);
+		wallQuad(l, a, l, b, low, high, ua, ua, vb, va, 0.6f, 0.7f);
+		wallQuad(rt, a, rt, b, low, high, ub, ub, vb, va, 0.6f, 0.7f);
+		quad(l, high, a,  rt, high, a,  rt, high, b,  l, high, b,  ua, va, ub, vb, 1.2f, 1.2f);
+	}
+
+	//the electricity of the arena: sparks run over water and wires towards what has to be attacked
+	private void sparks( Level level, Blob b, int x0, int x1, int y0, int y1 ){
+		Mob goal = null;
+		for (Mob m : level.mobs){
+			if (m instanceof Pylon && m.alignment != Char.Alignment.NEUTRAL){ goal = m; break; }
+			if (m instanceof DM300) goal = m;
+		}
+		if (goal == null) return;
+		int w = level.width();
+		light = 1f;
+		for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++){
+			int c = x + y*w;
+			if (c >= b.cur.length || b.cur[c] <= 0 || !level.heroFOV[c]) continue;
+			float dx = goal.pos % w - x, dz = goal.pos / w - y;
+			float len = (float)Math.sqrt(dx*dx + dz*dz);
+			if (len < 0.5f) continue;
+			dx /= len; dz /= len;
+			for (int i = 0; i < 2; i++){
+				int h = (c*31 + i*17) * 0x9E3779B1;
+				float side = ((h >>> 8 & 255)/255f - 0.5f) * 0.8f;
+				float p = (time*1.1f + (h >>> 16 & 255)/255f) % 1f;
+				float along = p*1.3f - 0.5f;
+				float sx = x + 0.5f - dz*side + dx*along, sz = y + 0.5f + dx*side + dz*along;
+				float sy = 0.05f + 0.3f*(float)Math.sin(p*Math.PI);
+				//a bright head with a fading tail behind it shows which way it flies
+				for (int t = 0; t < 4; t++){
+					tr = 1f - 0.2f*t; tg = 1f - 0.1f*t; tb = 1f;
+					cube(sx - dx*0.07f*t, sy, sz - dz*0.07f*t, 0.06f - 0.012f*t);
+				}
+			}
+		}
+		tr = tg = tb = 1f;
+	}
+
+	//the pictures a boss arena paints over its floor: wires, carpets, seals and the like
+	private void arena( Level level ){
+		int w = level.width();
+		for (int pass = 0; pass < 2; pass++){
+			for (CustomTilemap t : pass == 0 ? level.customTerrain : level.customTiles){
+				SmartTexture tx = t.sheet();
+				begin(tx);
+				for (int ty = 0; ty < t.tileH; ty++) for (int tx0 = 0; tx0 < t.tileW; tx0++){
+					int x = t.tileX + tx0, y = t.tileY + ty, c = x + y*w;
+					//the summoning squares of the dwarf king look like the floor around them
+					boolean plate = level instanceof CityBossLevel && c >= 0 && c < level.length() && level.map[c] == Terrain.PEDESTAL;
+					int index = t.tileAt(plate && tx0 > 0 ? tx0 - 1 : tx0, ty);
+					if (index < 0 || c < 0 || c >= level.length() || !known(level, c)) continue;
+					if (level.map[c] == Terrain.CHASM || level.map[c] == Terrain.EXIT) continue;
+					if (level instanceof CavesBossLevel && CavesBossLevel.gate.inside(level.cellToPoint(c))) continue;
+					light(level, c, x, y);
+					tile(index);
+					float h = 0.002f + 0.001f*pass;
+					if (!wall(level, x, y)){
+						quad(x, h, y,  x+1, h, y,  x+1, h, y+1,  x, h, y+1,  u0, v0, u1, v1, 1f, 1f);
+					} else if (!wall(level, x, y+1)){
+						//what is painted on a wall hangs on its face
+						quadV(x, y + 1.01f, x+1, y + 1.01f, 0, 1, 1f);
+					}
+				}
+				end();
+			}
+		}
+	}
+
+	//everything the 2D game shows as particles, lightning, beams and red warnings
+	private void effects( Level level ){
+		SmartTexture white = TextureCache.createSolid(0xFFFFFFFF);
+		begin(white);
+		light = 1f;
+		synchronized (TargetedCell.cells){
+			for (TargetedCell t : TargetedCell.cells.valueList()){
+				if (!t.alive || t.parent == null || !level.heroFOV[t.pos]) continue;
+				float x = t.pos % level.width(), z = t.pos / level.width();
+				float in = 0.06f + 0.06f*(float)Math.abs(Math.sin(time*6f)), h = 0.012f;
+				tr = 1f; tg = 0.15f; tb = 0.1f;
+				for (int side = 0; side < 4; side++){
+					float ax = x + in, az = z + in, bx = x + 1 - in, bz = z + 1 - in, th = 0.08f;
+					if (side == 0) bz = az + th;
+					else if (side == 1) az = bz - th;
+					else if (side == 2) bx = ax + th;
+					else ax = bx - th;
+					quad(ax, h, az,  bx, h, az,  bx, h, bz,  ax, h, bz,  0, 0, 1, 1, 1f, 1f);
+				}
+				cube(x + 0.5f, 0.01f, z + 0.5f, 0.12f);
+			}
+		}
+		pictures.clear();
+		for (Group g : GameScene.effectGroups()) walk(level, g, 0);
+		tr = tg = tb = 1f;
+		end();
+		//particles that are pictures of their own, drawn sheet by sheet
+		SmartTexture bound = null;
+		for (Bit b : pictures){
+			if (b.texture != bound){
+				if (bound != null) end();
+				begin(bound = b.texture);
+			}
+			u0 = b.frame.left; v0 = b.frame.top; u1 = b.frame.right; v1 = b.frame.bottom;
+			quadV(b.x + b.hw*lookY, b.z - b.hw*lookX, b.x - b.hw*lookY, b.z + b.hw*lookX,
+					b.y - b.hh, b.y + b.hh, 1.1f);
+		}
+		if (bound != null) end();
+	}
+
+	private static class Bit { SmartTexture texture; RectF frame; float x, y, z, hw, hh; }
+	private final ArrayList<Bit> pictures = new ArrayList<>();
+
+	private void walk( Level level, Group g, int depth ){
+		if (g == null || depth > 3) return;
+		for (int i = 0; i < g.length; i++){
+			Gizmo m = g.member(i);
+			if (m == null || !m.exists || !m.visible) continue;
+			if (m instanceof Emitter){
+				//gas and fire have their own clouds, see blobs()
+				if (!(m instanceof BlobEmitter)) particles((Emitter)m);
+			} else if (m instanceof Lightning){
+				for (Lightning.Arc a : ((Lightning)m).arcs()) bolt(a.from().x/16f, a.from().y/16f, a.to().x/16f, a.to().y/16f);
+			} else if (m instanceof Beam){
+				Beam b = (Beam)m;
+				float sx = (b.x + b.origin.x)/16f, sz = (b.y + b.origin.y)/16f;
+				float len = b.width*b.scale.x/16f, a = (float)Math.toRadians(b.angle);
+				int n = (int)(len*14);
+				tr = 1f; tg = 0.5f; tb = 0.9f;
+				float thick = 0.09f*Math.max(0.2f, b.scale.y);
+				for (int k = 0; k <= n; k++){
+					float f = k/14f;
+					cube(sx + (float)Math.cos(a)*f, 0.5f, sz + (float)Math.sin(a)*f, thick);
+				}
+			} else if (m instanceof Group){
+				walk(level, (Group)m, depth+1);
+			}
+		}
+	}
+
+	//particles of the flat picture: where they are above their source becomes their height here
+	private void particles( Emitter e ){
+		Visual on = e.target();
+		float left = on != null ? on.x : e.x, top = on != null ? on.y : e.y;
+		float width = on != null ? on.width() : e.width, height = on != null ? on.height() : e.height;
+		float bx = (left + width/2f)/16f, bz = (top + height - 8f)/16f;
+		int cx = (int)Math.floor(bx), cz = (int)Math.floor(bz), w = Dungeon.level.width();
+		if (cx < 0 || cz < 0 || cx >= w || cz >= Dungeon.level.height() || !Dungeon.level.heroFOV[cx + cz*w]) return;
+		for (int i = 0; i < e.length; i++){
+			Gizmo m = e.member(i);
+			if (!(m instanceof Image) || !m.exists || !m.visible) continue;
+			Image p = (Image)m;
+			if (p.am + p.aa < 0.2f) continue;
+			float x = (p.x + p.width()/2f)/16f, y = (top + height - (p.y + p.height()/2f))/16f;
+			//no depth in the 2D picture, so each particle keeps a place of its own
+			int h = System.identityHashCode(p) * 0x9E3779B1;
+			float z = bz + ((h >>> 8 & 255)/255f - 0.5f)*0.45f;
+			y = Math.max(0.03f, Math.min(0.98f, y));
+			//a puff right in front of the eyes would hide the whole fight
+			if ((x - eyeX)*(x - eyeX) + (z - eyeY)*(z - eyeY) < 0.5f) continue;
+			if (p instanceof PseudoPixel){
+				tr = clamp(p.rm + p.ra); tg = clamp(p.gm + p.ga); tb = clamp(p.bm + p.ba);
+				cube(x, y, z, Math.max(0.025f, Math.min(0.12f, p.width()/16f)));
+			} else if (p.texture != null && pictures.size() < 600){
+				Bit b = new Bit();
+				b.texture = p.texture; b.frame = p.frame(); b.x = x; b.y = y; b.z = z;
+				b.hw = Math.min(0.16f, p.width()/32f); b.hh = Math.min(0.16f, p.height()/32f);
+				pictures.add(b);
+			}
+		}
+	}
+
+	private static float clamp( float f ){
+		return Math.max(0f, Math.min(1f, f));
+	}
+
+	//a crackling line of light at half height
+	private void bolt( float ax, float az, float bx, float bz ){
+		float px = ax, py = 0.55f, pz = az;
+		int flicker = (int)(time*18f);
+		for (int i = 1; i <= 6; i++){
+			float f = i/6f, jitter = i == 6 ? 0f : 0.15f;
+			int h = (flicker*131 + (int)(ax*64 + bx*8) + i) * 0x9E3779B1;
+			float nx = ax + (bx - ax)*f + ((h >>> 8 & 255)/255f - 0.5f)*jitter*2;
+			float ny = 0.55f + ((h >>> 16 & 255)/255f - 0.5f)*jitter*2;
+			float nz = az + (bz - az)*f + ((h >>> 24 & 255)/255f - 0.5f)*jitter*2;
+			for (int k = 0; k < 7; k++){
+				float t = k/7f;
+				tr = k % 2 == 0 ? 1f : 0.55f; tg = k % 2 == 0 ? 1f : 0.8f; tb = 1f;
+				cube(px + (nx - px)*t, py + (ny - py)*t, pz + (nz - pz)*t, 0.035f);
+			}
+			px = nx; py = ny; pz = nz;
+		}
+	}
+
+	//an active pylon crackles: lightning to the squares it shocks and sparks flying off it
+	private void pylons( Level level ){
+		int w = level.width();
+		begin(TextureCache.createSolid(0xFFFFFFFF));
+		light = 1f;
+		for (Mob m : level.mobs){
+			if (!(m instanceof Pylon) || m.alignment == Char.Alignment.NEUTRAL || !level.heroFOV[m.pos]) continue;
+			float x = m.pos % w + 0.5f, z = m.pos / w + 0.5f;
+			int flicker = (int)(time*14f);
+			for (int cell : ((Pylon)m).shocked()){
+				float tx = cell % w + 0.5f, tz = cell / w + 0.5f;
+				float px = x, py = 0.95f, pz = z;
+				for (int i = 1; i <= 6; i++){
+					float f = i/6f, jitter = i == 6 ? 0f : 0.16f;
+					int h = (flicker*131 + cell*17 + i) * 0x9E3779B1;
+					float nx = x + (tx - x)*f + ((h >>> 8 & 255)/255f - 0.5f)*jitter*2;
+					float ny = 0.95f - 0.9f*f + ((h >>> 16 & 255)/255f - 0.5f)*jitter*2;
+					float nz = z + (tz - z)*f + ((h >>> 24 & 255)/255f - 0.5f)*jitter*2;
+					for (int k = 0; k < 7; k++){
+						float t = k/7f;
+						tr = k % 2 == 0 ? 1f : 0.55f; tg = k % 2 == 0 ? 1f : 0.8f; tb = 1f;
+						cube(px + (nx - px)*t, py + (ny - py)*t, pz + (nz - pz)*t, 0.035f);
+					}
+					px = nx; py = ny; pz = nz;
+				}
+			}
+			for (int i = 0; i < 28; i++){
+				float p = (time*1.8f + i*0.137f) % 1f;
+				float a = i*2.4f + (int)(time*1.8f + i*0.137f)*1.7f;
+				float out = 0.2f + p*0.55f;
+				tr = 1f; tg = 1f; tb = 0.5f + 0.5f*(i % 2);
+				cube(x + out*(float)Math.cos(a), 0.15f + (i % 7)*0.14f + 0.25f*p - 0.4f*p*p, z + out*(float)Math.sin(a), 0.045f*(1f - p*0.7f));
+			}
+		}
+		tr = tg = tb = 1f;
+		end();
+	}
+
 	//fire, gas and the like: small drifting cubes
 	private void blobs( Level level, int x0, int x1, int y0, int y1 ){
 		begin(TextureCache.createSolid(0xFFFFFFFF));
 		for (Blob b : level.blobs.values().toArray(new Blob[0])){
 			if (b == null || b.volume <= 0 || b.cur == null) continue;
 			String n = b.getClass().getSimpleName();
+			if (b instanceof CavesBossLevel.PylonEnergy){
+				sparks(level, b, x0, x1, y0, y1);
+				continue;
+			}
 			boolean fire = n.contains("Fire") || n.contains("Inferno");
 			if (fire)                                                 { tr = 1f;   tg = 0.5f; tb = 0.1f; }
 			else if (n.contains("Toxic"))                             { tr = 0.3f; tg = 0.9f; tb = 0.3f; }
@@ -1567,7 +1910,8 @@ public class FirstPersonView extends Gizmo {
 			else if (n.contains("Paralytic"))                         { tr = 0.95f; tg = 0.95f; tb = 0.3f; }
 			else if (n.contains("Confusion"))                         { tr = 0.8f; tg = 0.3f; tb = 0.9f; }
 			else if (n.contains("Freez") || n.contains("Blizzard"))   { tr = 0.6f; tg = 0.9f; tb = 1f; }
-			else if (n.contains("Electric") || n.contains("Storm"))   { tr = 0.7f; tg = 0.8f; tb = 1f; }
+			else if (n.contains("Electric") || n.contains("Storm") || n.contains("Shocker"))   { tr = 0.7f; tg = 0.8f; tb = 1f; }
+			else if (n.contains("GooWarn"))                           { tr = 0.25f; tg = 0.25f; tb = 0.25f; }
 			else if (n.contains("Gas") || n.contains("Smoke") || n.contains("Web") || n.contains("Darkness")) { tr = tg = tb = 0.75f; }
 			else continue;
 			for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++){
@@ -2247,4 +2591,5 @@ public class FirstPersonView extends Gizmo {
 		Texture.clear();
 		Quad.bindIndices();
 	}
+
 }

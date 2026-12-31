@@ -132,6 +132,20 @@ public class Pylon extends Mob {
 		return true;
 	}
 
+	//the squares it has just shocked, for the first-person view to draw
+	public ArrayList<Integer> shocked(){
+		int last = (targetNeighbor+7)%8;
+		ArrayList<Integer> cells = new ArrayList<>();
+		cells.add(pos + PathFinder.CIRCLE8[last]);
+		if (Dungeon.isChallenged(Challenges.STRONGER_BOSSES)){
+			cells.add(pos + PathFinder.CIRCLE8[(last+3)%8]);
+			cells.add(pos + PathFinder.CIRCLE8[(last+5)%8]);
+		} else {
+			cells.add(pos + PathFinder.CIRCLE8[(last+4)%8]);
+		}
+		return cells;
+	}
+
 	private void shockChar( Char ch ){
 		if (ch != null && !(ch instanceof DM300)){
 			ch.sprite.flash();

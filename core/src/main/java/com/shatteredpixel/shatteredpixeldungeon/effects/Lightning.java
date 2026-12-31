@@ -74,6 +74,10 @@ public class Lightning extends Group {
 	
 	private static final double A = 180 / Math.PI;
 	
+	public List<Arc> arcs(){
+		return arcs;
+	}
+
 	@Override
 	public void update() {
 		if ((life -= Game.elapsed) < 0) {
@@ -140,6 +144,9 @@ public class Lightning extends Group {
 
 			update();
 		}
+
+		public PointF from(){ return start; }
+		public PointF to(){ return end; }
 
 		public void alpha(float alpha) {
 			arc1.am = arc2.am = alpha;

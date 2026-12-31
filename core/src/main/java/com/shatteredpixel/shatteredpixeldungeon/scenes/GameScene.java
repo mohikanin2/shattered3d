@@ -1204,6 +1204,12 @@ public class GameScene extends PixelScene {
 		}
 	}
 	
+	//where particles, beams and lightning live, for the first-person view
+	static Group[] effectGroups(){
+		if (scene == null) return new Group[0];
+		return new Group[]{ scene.floorEmitters, scene.emitters, scene.effects, scene.mobs, scene.overFogEffects };
+	}
+
 	public static void effect( Visual effect ) {
 		if (scene != null) scene.effects.add( effect );
 	}
