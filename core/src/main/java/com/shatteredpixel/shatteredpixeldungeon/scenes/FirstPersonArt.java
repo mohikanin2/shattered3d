@@ -73,7 +73,7 @@ class FirstPersonArt {
 		java.util.Collections.shuffle(free, new java.util.Random(3));
 		Heap.Type[] types = {Heap.Type.CHEST, Heap.Type.LOCKED_CHEST, Heap.Type.CRYSTAL_CHEST, Heap.Type.TOMB, Heap.Type.SKELETON, Heap.Type.HEAP, Heap.Type.HEAP, Heap.Type.HEAP};
 		String[] loot = {"Gold", "Gold", "Gold", "Gold", "Gold", "Gold", "potions.PotionOfHealing", "scrolls.ScrollOfIdentify"};
-		String[] mobs = {"Rat", "Gnoll", "Snake", "Crab", "Skeleton"};
+		String[] mobs = {"Mimic", "Rat", "Gnoll", "Snake", "Crab"};
 		int i = 0;
 		for (int t = 0; t < types.length && i < free.size(); t++, i++){
 			Item it = (Item)Class.forName(ROOT + "items." + loot[t]).getDeclaredConstructor().newInstance();
@@ -118,7 +118,7 @@ class FirstPersonArt {
 	private static void list(){
 		String[] mobs = ("Rat Albino Gnoll Crab Snake Swarm Slime Goo Skeleton Thief Guard Necromancer DM100 Bat Brute Shaman$RedShaman "
 				+ "Spinner DM200 Ghoul Elemental$FireElemental Warlock Monk Golem Succubus Eye Scorpio RipperDemon DemonSpawner "
-				+ "Wraith Bee Mimic Statue Tengu DM300 DwarfKing FetidRat GnollTrickster GreatCrab "
+				+ "Wraith Bee Statue Tengu DM300 DwarfKing FetidRat GnollTrickster GreatCrab "
 				+ "npcs.Ghost npcs.Wandmaker npcs.Blacksmith npcs.Imp npcs.Shopkeeper npcs.RatKing npcs.Sheep").split(" ");
 		for (String n : mobs){
 			try {
@@ -137,6 +137,12 @@ class FirstPersonArt {
 		for (int i = 0; i < chests.length; i++){
 			final ItemSprite img = new ItemSprite(chests[i]);
 			add("obj-" + chestNames[i], 0.75f, false, v -> v.chestModel(img, 0, 0, 1, 0)).of(img, px*0.72f);
+		}
+		{
+			//a mimic in its chest disguise, with its shorter lock
+			SmartTexture tx = TextureCache.get(Assets.Sprites.MIMIC);
+			RectF f = tx.uvRectBySize(16, 0, 16, 16);
+			add("obj-mimic", 0.75f, false, v -> v.mimicModel(tx, f));
 		}
 		int[] graves = {ItemSpriteSheet.TOMB, ItemSpriteSheet.BONES, ItemSpriteSheet.REMAINS};
 		Heap.Type[] types = {Heap.Type.TOMB, Heap.Type.SKELETON, Heap.Type.REMAINS};
