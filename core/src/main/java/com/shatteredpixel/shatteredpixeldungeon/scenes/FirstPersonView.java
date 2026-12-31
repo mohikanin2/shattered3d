@@ -1822,7 +1822,7 @@ public class FirstPersonView extends Gizmo {
 			if ((x - eyeX)*(x - eyeX) + (z - eyeY)*(z - eyeY) < 0.5f) continue;
 			if (p instanceof PseudoPixel){
 				tr = clamp(p.rm + p.ra); tg = clamp(p.gm + p.ga); tb = clamp(p.bm + p.ba);
-				cube(x, y, z, Math.max(0.025f, Math.min(0.12f, p.width()/16f)));
+				cube(x, y, z, Math.max(0.025f, Math.min(0.08f, p.width()/16f)));
 			} else if (p.texture != null && pictures.size() < 600){
 				Bit b = new Bit();
 				b.texture = p.texture; b.frame = p.frame(); b.x = x; b.y = y; b.z = z;
@@ -1876,17 +1876,17 @@ public class FirstPersonView extends Gizmo {
 					for (int k = 0; k < 7; k++){
 						float t = k/7f;
 						tr = k % 2 == 0 ? 1f : 0.55f; tg = k % 2 == 0 ? 1f : 0.8f; tb = 1f;
-						cube(px + (nx - px)*t, py + (ny - py)*t, pz + (nz - pz)*t, 0.035f);
+						cube(px + (nx - px)*t, py + (ny - py)*t, pz + (nz - pz)*t, 0.06f);
 					}
 					px = nx; py = ny; pz = nz;
 				}
 			}
-			for (int i = 0; i < 28; i++){
+			for (int i = 0; i < 60; i++){
 				float p = (time*1.8f + i*0.137f) % 1f;
 				float a = i*2.4f + (int)(time*1.8f + i*0.137f)*1.7f;
 				float out = 0.2f + p*0.55f;
 				tr = 1f; tg = 1f; tb = 0.5f + 0.5f*(i % 2);
-				cube(x + out*(float)Math.cos(a), 0.15f + (i % 7)*0.14f + 0.25f*p - 0.4f*p*p, z + out*(float)Math.sin(a), 0.045f*(1f - p*0.7f));
+				cube(x + out*(float)Math.cos(a), 0.15f + (i % 7)*0.14f + 0.25f*p - 0.4f*p*p, z + out*(float)Math.sin(a), 0.075f*(1f - p*0.7f));
 			}
 		}
 		tr = tg = tb = 1f;
@@ -2591,5 +2591,6 @@ public class FirstPersonView extends Gizmo {
 		Texture.clear();
 		Quad.bindIndices();
 	}
+
 
 }
