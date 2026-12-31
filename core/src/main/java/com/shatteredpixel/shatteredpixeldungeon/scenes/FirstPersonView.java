@@ -14,6 +14,7 @@ import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.Ray;
+import com.shatteredpixel.shatteredpixeldungeon.mechanics.ShadowCaster;
 import com.shatteredpixel.shatteredpixeldungeon.actors.blobs.Blob;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.Hero;
 import com.shatteredpixel.shatteredpixeldungeon.actors.hero.HeroAction;
@@ -27,6 +28,7 @@ import com.shatteredpixel.shatteredpixeldungeon.sprites.ItemSprite;
 import com.shatteredpixel.shatteredpixeldungeon.sprites.ItemSpriteSheet;
 import com.shatteredpixel.shatteredpixeldungeon.ui.Icons;
 import com.shatteredpixel.shatteredpixeldungeon.ui.RenderedTextBlock;
+import com.watabou.utils.PathFinder;
 import com.watabou.noosa.Camera;
 import com.watabou.noosa.ColorBlock;
 import com.watabou.noosa.ui.Cursor;
@@ -179,7 +181,9 @@ public class FirstPersonView extends Gizmo {
 	private static boolean open( Level level, int x, int y ){
 		if (x < 0 || y < 0 || x >= level.width() || y >= level.height()) return false;
 		int c = x + y*level.width();
-		return (level.passable[c] || level.avoid[c]) && Actor.findChar(c) == null;
+		//the way out of a boss floor is drawn as a door in a wall block: walking into it would show the inside
+		return (level.passable[c] || level.avoid[c]) && level.map[c] != Terrain.UNLOCKED_EXIT
+				&& Actor.findChar(c) == null;
 	}
 
 	//called every frame with the held movement keys
@@ -306,6 +310,33 @@ public class FirstPersonView extends Gizmo {
 	//a square was clicked and the hero is about to walk there or act on it
 	static void clicked(){
 		auto = true;
+	}
+
+	//A click from afar on stairs or a way out only walks there; going through takes a click next to it
+	//or space on it. True: the click was used up by walking.
+	static boolean walkToWayOut( int cell ){
+		Level level = Dungeon.level;
+		Hero hero = Dungeon.hero;
+		if (level.getTransition(cell) == null || level.adjacent(hero.pos, cell) || hero.pos == cell) return false;
+		//a creature there is attacked or talked to, a locked door is walked to and unlocked as ever
+		if (Actor.findChar(cell) != null || level.map[cell] == Terrain.LOCKED_EXIT) return false;
+		//a way out in a wall is approached, not entered
+		int to = level.getTransition(cell).cell();
+		if (level.solid[to] || level.map[to] == Terrain.UNLOCKED_EXIT) to += level.width();
+		if (!level.passable[to] || !known(level, to)) return true;
+		auto = true;
+		inst.enter(level, hero, to);
+		return true;
+	}
+
+	//space next to the way out of a boss floor, which cannot be stood on
+	public static int wayOutBeside(){
+		Level level = Dungeon.level;
+		for (int o : PathFinder.NEIGHBOURS8){
+			int c = Dungeon.hero.pos + o;
+			if (c >= 0 && c < level.length() && level.map[c] == Terrain.UNLOCKED_EXIT) return c;
+		}
+		return -1;
 	}
 
 	//Walking with the keys only walks. Picking up, opening and stairs need a click or space.
@@ -568,19 +599,21 @@ public class FirstPersonView extends Gizmo {
 		int x0 = Math.max(0, hx - RANGE), x1 = Math.min(w - 1, hx + RANGE);
 		int y0 = Math.max(0, hy - RANGE), y1 = Math.min(level.height() - 1, hy + RANGE);
 
+		lookOverGrass(level);
+
 		//everything that uses the tile sheet of this region
 		begin(TextureCache.get(level.tilesTex()));
 		for (int y = y0; y <= y1; y++){
 			for (int x = x0; x <= x1; x++){
 				int c = x + y*w;
-				if (known(level, c)) cell(level, c, x, y);
+				if (seen(level, c)) cell(level, c, x, y);
 			}
 		}
 		end();
 
 		for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++){
 			int c = x + y*w, t = level.map[c];
-			if (!known(level, c) || !furnished(t)) continue;
+			if (!seen(level, c) || !furnished(t)) continue;
 			light(level, c, x, y);
 			thing(level, c, x, y, t);
 		}
@@ -593,7 +626,7 @@ public class FirstPersonView extends Gizmo {
 		for (int y = y0; y <= y1; y++){
 			for (int x = x0; x <= x1; x++){
 				int c = x + y*w;
-				if (known(level, c) && level.water[c]) {
+				if (seen(level, c) && level.water[c]) {
 					light(level, c, x, y);
 					float s = 0.5f, h = -0.06f;
 					vertex(x, h, y, x*s, y*s + drift, 0.9f);
@@ -612,27 +645,29 @@ public class FirstPersonView extends Gizmo {
 		for (int y = y0; y <= y1; y++){
 			for (int x = x0; x <= x1; x++){
 				int c = x + y*w;
-				if (!known(level, c)) continue;
+				if (!seen(level, c)) continue;
 				light(level, c, x, y);
 				Trap trap = level.traps.get(c);
 				Plant plant = level.plants.get(c);
-				if (trap != null && trap.visible){
+				if (sunken(level, c)){
+					//the sign of the trap lies at the bottom of its hollow
 					tile((trap.active ? trap.color : Trap.BLACK) + trap.shape*16);
-					float h = 0.012f;
-					quad(x, h, y,  x+1, h, y,  x+1, h, y+1,  x, h, y+1,  u0, v0, u1, v1, 1f, 1f);
+					float h = -TRAP_DEEP + 0.004f, a = TRAP_RIM, b = 1 - TRAP_RIM;
+					quad(x+a, h, y+a,  x+b, h, y+a,  x+b, h, y+b,  x+a, h, y+b,  u0, v0, u1, v1, 1f, 1f);
 				} else if (level.map[c] == Terrain.HIGH_GRASS || level.map[c] == Terrain.FURROWED_GRASS){
 					//the overlay sheet has the grass of each region without the ground behind it
 					boolean high = level.map[c] == Terrain.HIGH_GRASS;
 					int region = Math.min(4, (Dungeon.depth-1)/5);
 					tile(128 + 16*region + (high ? 0 : 2) + (c*7 % 3 == 0 ? 1 : 0));
-					float h = (high ? 0.8f : 0.45f) * SCALE;
+					//well below the eyes, so that one looks over it
+					float h = (high ? 0.48f : 0.28f) * SCALE;
 					for (int i = 0; i < 3; i++){
 						float o = 0.2f + i*0.3f;
 						quadV(x, y + o, x + 1, y + o, 0, h, 0.9f);
 						quadV(x + o, y, x + o, y + 1, 0, h, 0.8f);
 					}
 				}
-				if (plant != null && !(trap != null && trap.visible)){
+				if (plant != null && known(level, c) && !(trap != null && trap.visible)){
 					tile(plant.image + 7*16);
 					cross(x + 0.5f, y + 0.5f, 0.8f, 0.8f * SCALE);
 				}
@@ -697,6 +732,26 @@ public class FirstPersonView extends Gizmo {
 		if (!FirstPersonDebug.gallery()) overlay();
 	}
 
+	//squares hidden only by grass: their walls, floor and ceiling show above it
+	private boolean[] overGrass = new boolean[0], clear = new boolean[0];
+
+	private void lookOverGrass( Level level ){
+		if (overGrass.length != level.length()){
+			overGrass = new boolean[level.length()];
+			clear = new boolean[level.length()];
+		}
+		int w = level.width();
+		for (int c = 0; c < clear.length; c++){
+			int t = level.map[c];
+			clear[c] = level.losBlocking[c] && t != Terrain.HIGH_GRASS && t != Terrain.FURROWED_GRASS;
+		}
+		ShadowCaster.castShadow(Dungeon.hero.pos % w, Dungeon.hero.pos / w, w, overGrass, clear, level.viewDistance);
+	}
+
+	private boolean seen( Level level, int c ){
+		return known(level, c) || overGrass[c];
+	}
+
 	private static boolean known( Level level, int c ){
 		return level.heroFOV[c] || level.visited[c] || level.mapped[c];
 	}
@@ -728,7 +783,7 @@ public class FirstPersonView extends Gizmo {
 	private void light( Level level, int c, int x, int y ){
 		float dx = x + 0.5f - eyeX, dy = y + 0.5f - eyeY;
 		float dist = (float)Math.sqrt(dx*dx + dy*dy);
-		light = (level.heroFOV[c] ? 1f : 0.45f) * Math.max(0.5f, 1.15f - dist*0.07f);
+		light = (level.heroFOV[c] ? 1f : overGrass[c] ? 0.75f : 0.45f) * Math.max(0.5f, 1.15f - dist*0.07f);
 	}
 
 	private static boolean wall( Level level, int x, int y ){
@@ -844,9 +899,13 @@ public class FirstPersonView extends Gizmo {
 				&& t != Terrain.WATER && t != Terrain.CHASM;
 
 		//floor
-		if (!level.pit[c] && !level.water[c]){
+		if (sunken(level, c)){
+			hollow(c, x, y);
+		} else if (t == Terrain.EXIT){
+			stairsDown(level, c, x, y);
+		} else if (!level.pit[c] && !level.water[c]){
 			int v;
-			if (door || prop)   v = visual(DungeonTileSheet.FLOOR, c);
+			if (door || prop || t == Terrain.ENTRANCE) v = visual(DungeonTileSheet.FLOOR, c);
 			else if (grass)     v = visual(DungeonTileSheet.GRASS, c);
 			else                v = visual(DungeonTileSheet.directVisuals.get(t, DungeonTileSheet.FLOOR), c);
 			tile(v);
@@ -862,25 +921,147 @@ public class FirstPersonView extends Gizmo {
 			if (!level.water[c-1]) wallQuad(x, y, x, y+1, h, 0, u0, u1, vr, v0, 0.5f, 0.6f);
 			if (!level.water[c+1]) wallQuad(x+1, y, x+1, y+1, h, 0, u0, u1, vr, v0, 0.5f, 0.6f);
 		}
-		if (level.pit[c]){
-			//the sides of a chasm fade into the dark
-			tile(DungeonTileSheet.CHASM_FLOOR);
-			int w = level.width();
-			for (int k = 0; k < 2; k++){
-				float top = -k*0.8f, bottom = top - 0.8f, st = 0.7f - k*0.4f, sb = 0.3f - k*0.3f;
-				if (k == 1) tile(DungeonTileSheet.getVisualWithAlts(DungeonTileSheet.FLAT_WALL, c));
-				if (y > 0 && !level.pit[c-w])                  wallQuad(x, y, x+1, y, bottom, top, u0, u1, v1, v0, sb, st);
-				if (y < level.height()-1 && !level.pit[c+w])   wallQuad(x, y+1, x+1, y+1, bottom, top, u0, u1, v1, v0, sb, st);
-				if (x > 0 && !level.pit[c-1])                  wallQuad(x, y, x, y+1, bottom, top, u0, u1, v1, v0, sb, st);
-				if (x < w-1 && !level.pit[c+1])                wallQuad(x+1, y, x+1, y+1, bottom, top, u0, u1, v1, v0, sb, st);
-			}
-		}
+		if (level.pit[c]) chasm(level, c, x, y);
+		if (t == Terrain.ENTRANCE || t == Terrain.ENTRANCE_SP) stairsUp(level, c, x, y);
 		//ceiling: the floor stone again, much darker
 		tile(visual(DungeonTileSheet.FLOOR, c));
 		quad(x, WALL_H, y,  x+1, WALL_H, y,  x+1, WALL_H, y+1,  x, WALL_H, y+1,  u0, v0, u1, v1, 0.4f, 0.4f);
 
 		if (door){
 			door(level, c, x, y, t);
+		}
+	}
+
+	private static final float TRAP_DEEP = 0.13f, TRAP_RIM = 0.1f;
+
+	//a known trap is a hollow in the floor
+	private boolean sunken( Level level, int c ){
+		Trap trap = level.traps.get(c);
+		return trap != null && trap.visible && !level.pit[c] && !level.water[c];
+	}
+
+	//a flat piece of the selected floor tile, cut to the part of the square it covers
+	private void slab( int x, int y, float ax, float az, float bx, float bz, float h, float shade ){
+		float du = u1 - u0, dv = v1 - v0;
+		quad(x+ax, h, y+az,  x+bx, h, y+az,  x+bx, h, y+bz,  x+ax, h, y+bz,
+				u0 + du*ax, v0 + dv*az, u0 + du*bx, v0 + dv*bz, shade, shade);
+	}
+
+	private void hollow( int c, int x, int y ){
+		tile(visual(DungeonTileSheet.FLOOR, c));
+		float a = TRAP_RIM, b = 1 - TRAP_RIM, d = -TRAP_DEEP;
+		slab(x, y, 0, 0, 1, a, 0, 1f);
+		slab(x, y, 0, b, 1, 1, 0, 1f);
+		slab(x, y, 0, a, a, b, 0, 1f);
+		slab(x, y, b, a, 1, b, 0, 1f);
+		//the floor under the sign, darker
+		slab(x, y, a, a, b, b, d, 0.55f);
+		float u = u0 + (u1 - u0)*0.8f, v = v0 + (v1 - v0)*0.2f;
+		wallQuad(x+a, y+a, x+b, y+a, d, 0, u0, u, v, v0, 0.25f, 0.5f);
+		wallQuad(x+a, y+b, x+b, y+b, d, 0, u0, u, v, v0, 0.25f, 0.5f);
+		wallQuad(x+a, y+a, x+a, y+b, d, 0, u0, u, v, v0, 0.2f, 0.4f);
+		wallQuad(x+b, y+a, x+b, y+b, d, 0, u0, u, v, v0, 0.2f, 0.4f);
+	}
+
+	private static final int PIT_ROWS = 3;
+
+	//a chasm is a shaft of brick wall all the way down, with a floor far below
+	private void chasm( Level level, int c, int x, int y ){
+		int w = level.width();
+		tile(DungeonTileSheet.getVisualWithAlts(DungeonTileSheet.FLAT_WALL, c));
+		boolean n = y > 0 && edge(level, c-w), s = y < level.height()-1 && edge(level, c+w);
+		boolean wt = x > 0 && edge(level, c-1), e = x < w-1 && edge(level, c+1);
+		for (int k = 0; k < PIT_ROWS; k++){
+			float top = -k*TILE_H, bottom = top - TILE_H;
+			float st = 0.85f - k*0.17f, sb = st - 0.17f;
+			if (n)  wallQuad(x, y, x+1, y, bottom, top, u0, u1, v1, v0, sb, st);
+			if (s)  wallQuad(x, y+1, x+1, y+1, bottom, top, u0, u1, v1, v0, sb, st);
+			if (wt) wallQuad(x, y, x, y+1, bottom, top, u0, u1, v1, v0, sb*0.85f, st*0.85f);
+			if (e)  wallQuad(x+1, y, x+1, y+1, bottom, top, u0, u1, v1, v0, sb*0.85f, st*0.85f);
+		}
+		tile(visual(DungeonTileSheet.FLOOR, c));
+		slab(x, y, 0, 0, 1, 1, -PIT_ROWS*TILE_H, 0.45f);
+	}
+
+	//the shaft has a wall on that side: unless the chasm goes on there and is drawn
+	private boolean edge( Level level, int next ){
+		return !level.pit[next] || !seen(level, next);
+	}
+
+	//a box of the selected tile, between two corners of a square turned so that (0, 0)-(1, 0) is its front edge
+	private void block( int x, int y, float[] front, float a0, float d0, float a1, float d1, float low, float high,
+	                    float shade ){
+		float du = u1 - u0, dv = v1 - v0;
+		float[] p = turned(x, y, front, a0, d0), q = turned(x, y, front, a1, d0);
+		float[] r2 = turned(x, y, front, a1, d1), s = turned(x, y, front, a0, d1);
+		quad(p[0], high, p[1],  q[0], high, q[1],  r2[0], high, r2[1],  s[0], high, s[1],
+				u0 + du*a0, v0 + dv*d0, u0 + du*a1, v0 + dv*d1, shade, shade);
+		float vh = v0 + dv*Math.min(1f, high - low);
+		wallQuad(p[0], p[1], q[0], q[1], low, high, u0 + du*a0, u0 + du*a1, vh, v0, shade*0.55f, shade*0.75f);
+		wallQuad(s[0], s[1], r2[0], r2[1], low, high, u0 + du*a0, u0 + du*a1, vh, v0, shade*0.55f, shade*0.75f);
+		wallQuad(p[0], p[1], s[0], s[1], low, high, u0 + du*d0, u0 + du*d1, vh, v0, shade*0.45f, shade*0.65f);
+		wallQuad(q[0], q[1], r2[0], r2[1], low, high, u0 + du*d0, u0 + du*d1, vh, v0, shade*0.45f, shade*0.65f);
+	}
+
+	//a point of a square: across from the left of its front edge, and depth from that edge
+	private static float[] turned( int x, int y, float[] front, float across, float depth ){
+		float cos = front[0], sin = front[1];
+		float mx = across - 0.5f, mz = 0.5f - depth;
+		return new float[]{x + 0.5f + cos*mx - sin*mz, y + 0.5f + sin*mx + cos*mz};
+	}
+
+	private static final int STEPS = 5;
+	private static final float STAIR_DEEP = 0.75f;
+
+	//the way to the next floor: a bricked shaft with stone steps that go down into the dark
+	private void stairsDown( Level level, int c, int x, int y ){
+		float[] front = facing(level, c);
+		float rim = 0.08f;
+		tile(visual(DungeonTileSheet.FLOOR, c));
+		//a light stone kerb round the hole, open in front
+		slab(x, y, 0, 0, 1, rim, 0.001f, 1f);
+		slab(x, y, 0, 1 - rim, 1, 1, 0.001f, 1f);
+		slab(x, y, 0, rim, rim, 1 - rim, 0.001f, 1f);
+		slab(x, y, 1 - rim, rim, 1, 1 - rim, 0.001f, 1f);
+		block(x, y, front, 0, rim, rim, 1, 0, 0.09f, 1.3f);
+		block(x, y, front, 1 - rim, rim, 1, 1, 0, 0.09f, 1.3f);
+		block(x, y, front, rim, 1 - rim, 1 - rim, 1, 0, 0.09f, 1.3f);
+		//gentle enough that the eye sees every tread: light stone, each one darker than the one above
+		float step = (1 - 2*rim) / STEPS;
+		int stone = DungeonTileSheet.getVisualWithAlts(DungeonTileSheet.FLAT_WALL, c);
+		for (int k = 0; k < STEPS; k++){
+			float top = -(k + 1)*(STAIR_DEEP/STEPS) + 0.06f, from = rim + k*step;
+			float shade = 1f - k*0.19f;
+			//one pixel of the wall stone, so that a tread reads as one smooth slab
+			tile(stone);
+			u0 += (u1 - u0)*0.3f; v0 += (v1 - v0)*0.3f; u1 = u0 + 0.5f/texW; v1 = v0 + 0.5f/texH;
+			block(x, y, front, rim, from, 1 - rim, from + step, -STAIR_DEEP - 0.4f, top, shade);
+			//the worn edge of each step
+			tile(visual(DungeonTileSheet.FLOOR, c));
+			block(x, y, front, rim, from, 1 - rim, from + step*0.2f, top, top + 0.008f, shade*0.5f);
+		}
+		tile(DungeonTileSheet.getVisualWithAlts(DungeonTileSheet.FLAT_WALL, c));
+		float[] a = turned(x, y, front, rim, rim), b = turned(x, y, front, 1 - rim, rim);
+		float[] d = turned(x, y, front, rim, 1 - rim), e = turned(x, y, front, 1 - rim, 1 - rim);
+		wallQuad(a[0], a[1], b[0], b[1], -STAIR_DEEP - 0.4f, 0, u0, u1, v1, v0, 0.1f, 0.3f);
+		wallQuad(d[0], d[1], e[0], e[1], -STAIR_DEEP - 0.4f, 0, u0, u1, v1, v0, 0.08f, 0.3f);
+		wallQuad(a[0], a[1], d[0], d[1], -STAIR_DEEP - 0.4f, 0, u0, u1, v1, v0, 0.08f, 0.3f);
+		wallQuad(b[0], b[1], e[0], e[1], -STAIR_DEEP - 0.4f, 0, u0, u1, v1, v0, 0.08f, 0.3f);
+	}
+
+	//the way back: steps up against a wall. The hero stands in front of them.
+	private void stairsUp( Level level, int c, int x, int y ){
+		int w = level.width();
+		//behind the stairs is a wall, in front of them open floor
+		int[] beside = {-w, w, -1, 1};
+		float[][] fronts = {{1, 0}, {-1, 0}, {0, -1}, {0, 1}};
+		float[] front = null;
+		for (int k = 0; k < 4 && front == null; k++) if (level.solid[c + beside[k]]) front = fronts[k];
+		if (front == null) front = facing(level, c);
+		tile(DungeonTileSheet.getVisualWithAlts(DungeonTileSheet.FLAT_WALL, c));
+		for (int k = 0; k < 4; k++){
+			float from = 0.62f + k*0.095f;
+			block(x, y, front, 0.12f, from, 0.88f, from + 0.095f, 0, 0.22f*(k + 1), 1.1f + k*0.2f);
 		}
 	}
 
@@ -951,14 +1132,56 @@ public class FirstPersonView extends Gizmo {
 		int leaf = t == Terrain.DOOR || t == Terrain.OPEN_DOOR ? DungeonTileSheet.FLAT_DOOR
 				: t == Terrain.CRYSTAL_DOOR ? DungeonTileSheet.FLAT_DOOR_CRYSTAL : DungeonTileSheet.FLAT_DOOR_LOCKED;
 		tile(leaf);
-		if (t == Terrain.OPEN_DOOR){
-			//swung open against the side of the passage
-			if (ns) quadV(x+0.04f, y+0.5f, x+0.04f, y+1.4f, 0, TILE_H, 0.8f);
-			else    quadV(x+0.5f, y+0.04f, x+1.4f, y+0.04f, 0, TILE_H, 0.8f);
-		} else {
-			if (ns) quadV(x, y+0.5f, x+1, y+0.5f, 0, TILE_H, 1f);
-			else    quadV(x+0.5f, y, x+0.5f, y+1, 0, TILE_H, 1f);
+		//how far it is open, and to which side of the doorway it swung
+		float[] swung = opened.get(c);
+		if (t != Terrain.OPEN_DOOR){
+			opened.remove(c);
+			swung = null;
+		} else if (swung == null){
+			float off = ns ? eyeY - (y + 0.5f) : eyeX - (x + 0.5f);
+			opened.put(c, swung = new float[]{0, off < 0 ? -1 : 1});
 		}
+		float p = 0, side = 1;
+		if (swung != null){
+			swung[0] = Math.min(1f, swung[0] + Math.min(0.05f, Game.elapsed)*4f);
+			p = swung[0];
+			side = swung[1];
+		}
+		leaf(ns, x, y, p, side);
+	}
+
+	private final HashMap<Integer, float[]> opened = new HashMap<>();
+	private static final float THICK = 0.12f;
+
+	//p: 0 across the doorway, 1 against its side wall. The hinge slides away from the hero as the door
+	//turns towards them, so an open door never leaves its own square.
+	private void leaf( boolean ns, int x, int y, float p, float side ){
+		float cos = (float)Math.cos(p*Math.PI/2), sin = (float)Math.sin(p*Math.PI/2);
+		//across and along the passage, from the hinge
+		float ha = p*0.005f, hl = 0.5f - side*0.5f*p;
+		float da = cos, dl = side*sin;
+		float na = side*dl, nl = -side*da;
+		float half = THICK/2*(1 - p);
+		float[] a = {ha - na*half, hl - nl*half}, b = {a[0] + da, a[1] + dl};
+		float[] d = {a[0] + na*THICK, a[1] + nl*THICK}, e = {b[0] + na*THICK, b[1] + nl*THICK};
+		face(ns, x, y, a, b, u0, u1, 1f);
+		face(ns, x, y, d, e, u0, u1, 1f);
+		float edge = u0 + (u1 - u0)*0.14f;
+		face(ns, x, y, a, d, u0, edge, 0.6f);
+		face(ns, x, y, b, e, u0, edge, 0.6f);
+		float u = (u0 + u1)/2, v = (v0 + v1)/2;
+		float[] pa = at(ns, x, y, a), pb = at(ns, x, y, b), pd = at(ns, x, y, d), pe = at(ns, x, y, e);
+		quad(pa[0], TILE_H, pa[1],  pb[0], TILE_H, pb[1],  pe[0], TILE_H, pe[1],  pd[0], TILE_H, pd[1],
+				u, v, u + 0.001f, v + 0.001f, 0.6f, 0.6f);
+	}
+
+	private static float[] at( boolean ns, int x, int y, float[] p ){
+		return ns ? new float[]{x + p[0], y + p[1]} : new float[]{x + p[1], y + p[0]};
+	}
+
+	private void face( boolean ns, int x, int y, float[] from, float[] to, float ua, float ub, float shade ){
+		float[] a = at(ns, x, y, from), b = at(ns, x, y, to);
+		wallQuad(a[0], a[1], b[0], b[1], 0, TILE_H, ua, ub, v1, v0, shade*0.85f, shade);
 	}
 
 	//two crossed upright quads of the selected tile

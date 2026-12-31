@@ -106,6 +106,7 @@ public class CellSelector extends ScrollArea {
 				if (cell != -1) {
 					//throwing and wands still work from afar
 					if (!aiming && FirstPersonView.outOfReach(cell)) return;
+					if (!aiming && FirstPersonView.walkToWayOut(cell)) return;
 					if (!aiming) FirstPersonView.clicked();
 					select(cell, event.button);
 				}
