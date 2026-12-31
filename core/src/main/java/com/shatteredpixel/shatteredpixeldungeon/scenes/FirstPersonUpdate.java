@@ -18,7 +18,7 @@ import java.nio.file.Files;
 public class FirstPersonUpdate {
 
 	//raise this with every published build
-	public static final int BUILD = 21;
+	public static final int BUILD = 22;
 
 	private static final String URL_ = "https://github.com/mohikanin2/shattered3d/releases/latest/download/Shattered3DSetup.exe";
 
