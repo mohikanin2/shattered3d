@@ -129,107 +129,137 @@ class FirstPersonDebug {
 
 	//---- scripted test ----
 
-	private static int stage = 0, swings, startHP, hits, startPos, ratPos;
-	private static float wait, turn, hurtBefore;
+	private static int stage = 0, startPos, goal, ratPos, startHP, clicks;
+	private static float wait;
 	private static Rat rat;
 
 	private static void check( String what, boolean ok ){
 		System.out.println("FPTEST " + (ok ? "ok   " : "FAIL ") + what);
 	}
 
-	private static void face( float x, float z ){
-		FirstPersonView.aimAt(x, z);
+	private static void shot( String name ){
+		com.badlogic.gdx.graphics.Pixmap p = com.badlogic.gdx.graphics.Pixmap.createFromFrameBuffer(0, 0, Game.width, Game.height);
+		com.badlogic.gdx.graphics.PixmapIO.writePNG(Gdx.files.absolute(System.getenv("SPD_FP_TEST") + "/" + name + ".png"), p, -1, true);
+		p.dispose();
+	}
+
+	private static void end(){ stage = 99; System.out.println("FPTEST end"); Game.switchScene(TitleScene.class); }
+
+	//the pointer position over the middle of a square
+	private static float[] over( int c ){
+		int w = Dungeon.level.width();
+		return FirstPersonView.onScreen(c % w + 0.5f, 0, c / w + 0.5f);
+	}
+
+	private static boolean free( Level l, int c ){
+		return l.heroFOV[c] && l.passable[c] && !l.solid[c] && Actor.findChar(c) == null && l.heaps.get(c) == null
+				&& l.traps.get(c) == null && l.getTransition(c) == null;
+	}
+
+	private static int farthest( Level l, int pos, int max ){
+		int best = -1;
+		for (int c = 0; c < l.length(); c++){
+			if (free(l, c) && l.distance(c, pos) <= max && (best == -1 || l.distance(c, pos) > l.distance(best, pos))) best = c;
+		}
+		return best;
 	}
 
 	private static void test(){
-		if (!Dungeon.hero.ready && stage != 2 && stage != 4) return;
-		wait += Game.elapsed;
 		Level l = Dungeon.level;
 		int w = l.width(), pos = Dungeon.hero.pos;
+		wait += Game.elapsed;
 		switch (stage){
 			case 0:
-				if (wait < 1.5f) return;
+				if (wait < 2f) return;
 				for (Mob m : l.mobs.toArray(new Mob[0])) { if (m.sprite != null) m.sprite.killAndErase(); m.destroy(); }
 				Dungeon.hero.HT = Dungeon.hero.HP = 500;
-				int best = -1;
-				for (int c = 0; c < l.length(); c++){
-					if (l.heroFOV[c] && l.passable[c] && Actor.findChar(c) == null && l.distance(c, pos) >= 2 && l.distance(c, pos) <= 4
-							&& l.heaps.get(c) == null && l.traps.get(c) == null && l.getTransition(c) == null) best = c;
-				}
-				check("room for the test", best != -1);
-				if (best == -1) { stage = 9; System.out.println("FPTEST end"); return; }
-				rat = new Rat();
-				rat.pos = best;
-				rat.HP = rat.HT = 40;
-				rat.state = rat.HUNTING;
-				GameScene.add(rat);
-				rat.beckon(pos);
-				next(); turn = Actor.now(); ratPos = rat.pos; startPos = pos;
-				break;
-			case 1: //standing still
-				if (wait < 2f) return;
-				check("standing still: no turn passes", Actor.now() == turn && rat.pos == ratPos && pos == startPos);
+				goal = farthest(l, pos, 4);
+				check("a square to walk to", goal != -1);
+				if (goal == -1) { end(); return; }
+				FirstPersonView.aimAt(goal % w + 0.5f, goal / w + 0.5f);
 				next();
 				break;
-			case 2: //running away, to the open neighbour furthest from the rat
-				if (wait > 3f){
-					FirstPersonView.testInput = 0;
-					check("walking moves the hero", pos != startPos);
-					check("walking lets turns pass: " + (Actor.now() - turn), Actor.now() > turn);
-					check("the rat follows: " + ratPos + " -> " + rat.pos + ", distance " + l.distance(rat.pos, pos), rat.pos != ratPos);
-					next();
-					return;
-				}
-				int to = pos; float far = -1;
-				for (int d : new int[]{-1, 1, -w, w}){
-					int c = pos + d;
-					if (!l.passable[c] || Actor.findChar(c) != null || l.heaps.get(c) != null || l.getTransition(c) != null) continue;
-					float dist = l.trueDistance(c, rat.pos);
-					if (dist > far) { far = dist; to = c; }
-				}
-				if (to != pos) face(to % w + 0.5f, to / w + 0.5f);
-				FirstPersonView.testInput = 1;
+			case 1: //click on a square
+				if (wait < 0.5f) return;
+				float[] p = over(goal);
+				int got = FirstPersonView.pick(p[0], p[1], false);
+				System.out.println("FPTEST info screen " + p[0] + "," + p[1] + " from " + pos + " goal " + goal + " w " + w + " terrain " + l.map[goal]);
+				shot("pick");
+				check("pointer over a square gives that square: " + got + " / " + goal, got == goal);
+				startPos = pos;
+				FirstPersonView.clicked();
+				GameScene.handleCell(goal);
+				next();
 				break;
-			case 3: //stopping freezes the chase
-				if (wait < 0.5f) { turn = Actor.now(); ratPos = rat.pos; return; }
-				if (wait < 2f) return;
-				check("stopping stops the rat", Actor.now() == turn && rat.pos == ratPos);
-				next(); startHP = Dungeon.hero.HP;
+			case 2:
+				if (wait > 0.15f && clicks++ == 0) shot("path");
+				if (wait < 4f) return;
+				check("a click walks the hero there: " + pos + " / " + goal, pos == goal);
+				next();
 				break;
-			case 4: //closing in
-				face(rat.pos % w + 0.5f, rat.pos / w + 0.5f);
-				if (Dungeon.hero.ready && l.adjacent(pos, rat.pos)){
-					FirstPersonView.testInput = 0;
-					if (wait < 100) { wait = 100; return; }
-					if (wait < 100.5f) return;
-					check("next to the rat: crosshair finds it", FirstPersonView.aimed() == rat);
-					check("next to the rat: click attacks it", FirstPersonView.target(false) == rat.pos);
-					FirstPersonView.aimAway();
-					check("looking away: click does not attack", FirstPersonView.target(false) != rat.pos);
-					next();
-					return;
+			case 3: { //keys: walk, release, stand in the middle of a square
+				if (wait < 0.05f) {
+					int to = -1;
+					for (int d : new int[]{-1, 1, -w, w}) if (free(l, pos + d) && free(l, pos + 2*d)) to = pos + d;
+					if (to == -1) for (int d : new int[]{-1, 1, -w, w}) if (free(l, pos + d)) to = pos + d;
+					FirstPersonView.aimAt(to % w + 0.5f, to / w + 0.5f);
+					startPos = pos;
 				}
-				if (wait < 99) FirstPersonView.testInput = 1;
-				if (wait > 15 && wait < 99) { check("reach the rat", false); stage = 9; System.out.println("FPTEST end"); }
+				if (wait < 0.5f) { FirstPersonView.control(1, 0, 0); return; }
+				if (wait < 1.5f) return;
+				float[] e = FirstPersonView.eye();
+				check("keys walk the hero", pos != startPos);
+				check("released keys: stops in the middle of a square " + (e[0] % 1) + "," + (e[1] % 1),
+						Math.abs(e[0] % 1 - 0.5f) < 0.01f && Math.abs(e[1] % 1 - 0.5f) < 0.01f);
+				startPos = pos;
+				next();
 				break;
-			case 5: //fighting
-				if (wait < 0.6f) return;
-				if (!rat.isAlive()){
-					check("rat dies after " + swings + " swings", true);
-					check("the rat strikes back, hero lost " + (startHP - Dungeon.hero.HP), Dungeon.hero.HP < startHP);
-					stage = 9;
-					System.out.println("FPTEST end");
-					return;
+			}
+			case 4: //a monster shows up during a clicked walk
+				if (wait < 1f) return;
+				check("stays put after the release", pos == startPos);
+				goal = farthest(l, pos, 6);
+				FirstPersonView.aimAt(goal % w + 0.5f, goal / w + 0.5f);
+				FirstPersonView.clicked();
+				GameScene.handleCell(goal);
+				next();
+				break;
+			case 5:
+				if (wait < 0.1f) return;
+				int at = -1;
+				for (int d : new int[]{-1, 1, -w, w, -w-1, -w+1, w-1, w+1}){
+					int c = goal + d;
+					if (free(l, c) && c != pos && l.distance(c, pos) >= 2) { at = c; break; }
 				}
-				if (swings > 60) { check("kill the rat, HP " + rat.HP, false); stage = 9; System.out.println("FPTEST end"); return; }
-				FirstPersonView.lookAtShown(rat);
-				int cell = FirstPersonView.target(false);
-				if (cell != rat.pos) { check("aim during the fight", false); stage = 9; System.out.println("FPTEST end"); return; }
-				swings++;
-				FirstPersonView.swing();
-				GameScene.handleCell(cell);
+				if (at == -1) { check("room for a rat", false); end(); return; }
+				rat = new Rat();
+				rat.pos = at;
+				rat.state = rat.PASSIVE;
+				rat.HP = rat.HT = 40;
+				GameScene.add(rat);
+				next();
+				break;
+			case 6:
+				if (wait < 2.5f) return;
+				check("danger stops the walk", pos != goal && Dungeon.hero.curAction == null);
+				FirstPersonView.aimAt(rat.pos % w + 0.5f, rat.pos / w + 0.5f);
+				clicks = 0;
+				next();
+				break;
+			case 7: { //click on the monster until the hero stands next to it and hits
+				if (wait < 0.8f || !Dungeon.hero.ready) return;
 				wait = 0;
+				float[] q = FirstPersonView.onScreen(rat.pos % w + 0.5f, 0.2f, rat.pos / w + 0.5f);
+				int cell = FirstPersonView.pick(q[0], q[1], false);
+				if (cell != rat.pos) { check("pointer over the rat gives its square", false); end(); return; }
+				if (l.adjacent(pos, rat.pos) && startHP == 0) { startHP = rat.HP; shot("fight"); }
+				if (rat.HP < 40) { check("a click on the rat hits it", true); end(); return; }
+				System.out.println("FPTEST info dist " + l.distance(pos, rat.pos) + " hero " + pos + " rat " + rat.pos + " hp " + rat.HP + " action " + Dungeon.hero.curAction);
+				if (++clicks > 25) { check("a click on the rat hits it", false); end(); return; }
+				FirstPersonView.clicked();
+				GameScene.handleCell(cell);
 				break;
+			}
 		}
 	}
 

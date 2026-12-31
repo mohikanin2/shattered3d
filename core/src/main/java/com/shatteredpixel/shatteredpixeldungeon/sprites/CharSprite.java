@@ -245,7 +245,9 @@ public class CharSprite extends MovieClip implements Tweener.Listener, MovieClip
 
 		play( run );
 		
-		motion = new PosTweener( this, worldToCamera( to ), moveInterval );
+		motion = new PosTweener( this, worldToCamera( to ),
+				//the hero walks square by square at the pace of the first person view
+				ch == Dungeon.hero ? FirstPersonView.STEP : moveInterval );
 		motion.listener = this;
 		parent.add( motion );
 
