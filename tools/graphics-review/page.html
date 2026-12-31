@@ -14,6 +14,7 @@ nav a{color:#ffd45a;margin-right:14px}
 .card.good{border-color:#4caf50}.card.bad{border-color:#e05a47}
 .card img{width:100%;aspect-ratio:1;object-fit:contain;image-rendering:pixelated;background:#4a4641;border-radius:6px}
 .wide .card img{aspect-ratio:16/9}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:4px}
 .name{font-weight:600;margin:6px 0}
 button{font:inherit;cursor:pointer;border:0;border-radius:6px;padding:7px 12px;background:#45413c;color:#eee}
 .good .yes{background:#4caf50}.bad .no{background:#e05a47}
@@ -26,6 +27,7 @@ footer{position:fixed;left:0;right:0;bottom:0;background:#141312;border-top:2px 
 <body>
 <h1>Grafika Shattered3D</h1>
 <p>Kliknij „Podoba” albo „Nie podoba”, dopisz co zmienić, a na dole skopiuj prompt i wklej go do Claude.</p>
+<p>Przy rzeczach i itemach: po lewej widok z przodu (skórka z gry), po prawej model 3D pod kątem.</p>
 <nav id="nav"></nav>
 <main id="main"></main>
 <footer>
@@ -49,7 +51,9 @@ DATA.forEach(([title, list], s) => {
     const n = notes[it.id] || (notes[it.id] = {vote: '', text: ''});
     const card = el('div', {}, grid);
     const paint = () => card.className = 'card ' + n.vote;
-    el('img', {src: 'img/' + it.id + '.png', alt: it.name, loading: 'lazy'}, card);
+    const pics = el('div', {className: it.front ? 'two' : ''}, card);
+    if (it.front) el('img', {src: 'img/' + it.id + '~front.png', alt: it.name + ' z przodu', loading: 'lazy'}, pics);
+    el('img', {src: 'img/' + it.id + '.png', alt: it.name, loading: 'lazy'}, pics);
     el('div', {className: 'name', textContent: it.name}, card);
     [['good', 'yes', '👍 Podoba'], ['bad', 'no', '👎 Nie podoba']].forEach(([vote, cls, label]) => {
       el('button', {className: cls, textContent: label, onclick: () => { n.vote = n.vote === vote ? '' : vote; paint(); save(); }}, card);
