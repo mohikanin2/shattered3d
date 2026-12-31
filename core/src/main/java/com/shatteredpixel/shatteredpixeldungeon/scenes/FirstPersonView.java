@@ -55,7 +55,6 @@ import com.watabou.glwrap.Texture;
 import com.watabou.noosa.Game;
 import com.watabou.noosa.Gizmo;
 import com.watabou.noosa.Image;
-import com.watabou.noosa.ui.Cursor;
 import com.watabou.glwrap.Blending;
 import com.watabou.utils.RectF;
 
@@ -68,7 +67,7 @@ public class FirstPersonView extends Gizmo {
 
 	//where the hero looks, in radians: 0 = north, clockwise. Kept between floors.
 	private static float yaw = 0f, pitch = -0.33f;
-	private static final int RANGE = 12;
+	private static final int RANGE = 24;
 
 	//Sizes follow the sprites of the 2D game: a tile is 16 pixels wide and the hero is 15 pixels tall,
 	//and so are gnolls, guards and most other humanoids. SCALE turns a pixel into world units.
@@ -79,7 +78,7 @@ public class FirstPersonView extends Gizmo {
 	private static final float EYE_H = 13.2f * PX;  //the hero's eyes, 13 of his 15 pixels up
 	private static final float BAND = (WALL_H - TILE_H) / TILE_H;
 	private static final float BEVEL = 0.18f;   //how much of an outer wall corner is cut off
-	private static final float FOG = 0.11f;
+	private static final float FOG = 0.07f;
 
 	private static final String VERT =
 			"attribute vec4 a_position;\n" +
@@ -119,7 +118,7 @@ public class FirstPersonView extends Gizmo {
 	//the glide of the eyes from one square to the next
 	private float fromX, fromY, stepT = 1f;
 	private int stepPos = -1;
-	//the hero walks to a clicked square: the view turns along and the way is marked
+	//the hero walks to a clicked square: the way is marked
 	private static boolean auto;
 	private static FirstPersonView inst;
 
@@ -141,13 +140,24 @@ public class FirstPersonView extends Gizmo {
 		MISSILES.clear();
 	}
 
-	//on the way to a clicked square the view holds still, so the mouse does not throw it around
-	private static boolean walkingToClick(){
-		return auto && Dungeon.hero != null && Dungeon.hero.curAction != null;
+	//where the pointer was, from -1 (left, top) to 1 (right, bottom)
+	private static float mouseX = Float.NaN;
+
+	//The view turns and tilts with the pointer; at the left and right edge it keeps turning.
+	static void follow( float x, float y, boolean active ){
+		x = Math.max(-1f, Math.min(1f, x));
+		y = Math.max(-1f, Math.min(1f, y));
+		float moved = Float.isNaN(mouseX) ? 0 : x - mouseX;
+		mouseX = x;
+		if (!active) return;
+		yaw += moved * 0.6f;
+		//not near the top and bottom, where the buttons and the small map are
+		if (Math.abs(x) > 0.92f && y > -0.35f && y < 0.5f) yaw += Math.signum(x) * 2f * Game.elapsed;
+		float tilt = -0.33f - 0.35f*y;
+		pitch += (tilt - pitch) * Math.min(1f, Game.elapsed * 10f);
 	}
 
 	public static void look( float dx, float dy ){
-		if (walkingToClick()) return;
 		yaw += dx * 0.005f;
 		pitch = Math.max(-0.7f, Math.min(0.5f, pitch - dy * 0.004f));
 	}
@@ -184,13 +194,6 @@ public class FirstPersonView extends Gizmo {
 			stepT = 0f;
 		}
 
-		//keep facing the clicked point; not when nearly there, or the view would swing round
-		HeroAction action = hero.curAction;
-		if (auto && action != null){
-			float tx = action.dst % w + 0.5f - eyeX, ty = action.dst / w + 0.5f - eyeY;
-			if (tx*tx + ty*ty > 1.4f*1.4f) turnTo(tx, ty);
-		}
-
 		//always glide to the middle of the hero's square, also after the keys are released
 		if (stepT < 1f){
 			stepT = Math.min(1f, stepT + Math.min(0.05f, Game.elapsed) * hero.speed() / STEP);
@@ -221,13 +224,6 @@ public class FirstPersonView extends Gizmo {
 			else return;
 		}
 		if (sx != 0 || sy != 0) enter(level, hero, hx + sx + (hy + sy)*w);
-	}
-
-	private void turnTo( float dx, float dy ){
-		float diff = (float)((Math.atan2(dx, -dy) - yaw) % (2*Math.PI));
-		if (diff > Math.PI) diff -= 2*Math.PI;
-		if (diff < -Math.PI) diff += 2*Math.PI;
-		yaw += diff * Math.min(1f, Game.elapsed * 6f);
 	}
 
 	//a square was clicked and the hero is about to walk there or act on it
@@ -407,10 +403,10 @@ public class FirstPersonView extends Gizmo {
 		if (r == null) {
 			shader = new ShaderProgram(VERT, FRAG);
 			if (!shader.isCompiled()) throw new RuntimeException(shader.getLog());
-			r = new ImmediateModeRenderer20(60000, false, true, 1, shader);
+			r = new ImmediateModeRenderer20(400000, false, true, 1, shader);
 			cam = new PerspectiveCamera(75, Game.width, Game.height);
 			cam.near = 0.05f;
-			cam.far = 40f;
+			cam.far = 60f;
 		}
 		int w = level.width();
 		int hx = Dungeon.hero.pos % w, hy = Dungeon.hero.pos / w;
@@ -1105,24 +1101,12 @@ public class FirstPersonView extends Gizmo {
 		vertex(x, y, 0, ua, va, 1f); vertex(x+w, y+h, 0, ub, vb, 1f); vertex(x, y+h, 0, ua, vb, 1f);
 	}
 
-	private Image pointer;
 	private RenderedTextBlock fps;
 	private float fpsAge;
 
 	private void overlay(){
 		Camera ui = PixelScene.uiCamera;
 		if (ui == null) return;
-
-		if (Cursor.isCursorCaptured()){
-			if (pointer == null){
-				pointer = new Image(Cursor.Type.DEFAULT.file);
-				pointer.camera = ui;
-			}
-			//its tip is what a click hits
-			pointer.x = ui.width/2f;
-			pointer.y = ui.height/2f;
-			pointer.draw();
-		}
 
 		//frames per second, at the top of the screen
 		fpsAge += Game.elapsed;

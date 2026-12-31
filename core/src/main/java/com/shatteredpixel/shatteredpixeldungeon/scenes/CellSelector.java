@@ -255,17 +255,6 @@ public class CellSelector extends ScrollArea {
 					zoom - (zoom % 0.1f),
 				PixelScene.maxZoom ) );
 
-		} else {
-		
-			if (!dragging && PointF.distance( event.current, event.start ) > dragThreshold) {
-				
-				dragging = true;
-				lastPos.set( event.current );
-				
-			} else if (dragging && !Cursor.isCursorCaptured()) {
-				FirstPersonView.look( event.current.x - lastPos.x, event.current.y - lastPos.y );
-				lastPos.set( event.current );
-			}
 		}
 		
 	}
@@ -373,15 +362,12 @@ public class CellSelector extends ScrollArea {
 	public void update() {
 		super.update();
 
-		//The view follows the mouse, with the pointer resting in the middle of the screen. It is free to
-		// move when something has to be clicked: a window, the inventory, or while Alt is held.
-		boolean look = DeviceCompat.isDesktop() && !ControllerHandler.controllerActive
-				&& !GameScene.needsCursor() && !Gdx.input.isKeyPressed(Input.Keys.ALT_LEFT);
-		if (look && Cursor.isCursorCaptured()){
-			PointF d = Cursor.getCursorDelta();
-			FirstPersonView.look(d.x, d.y);
-		} else if (look != Cursor.isCursorCaptured()){
-			Cursor.captureCursor(look);
+		//The pointer is free, so the toolbar and the inventory can be clicked, and the view follows it.
+		if (DeviceCompat.isDesktop() && !ControllerHandler.controllerActive){
+			FirstPersonView.follow(
+					2f * Gdx.input.getX() / Game.width - 1f,
+					2f * Gdx.input.getY() / Game.height - 1f,
+					!GameScene.needsCursor());
 		}
 
 		leftStickAction = actionFromStick(ControllerHandler.leftStickPosition.x,
