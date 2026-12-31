@@ -35,7 +35,21 @@ import com.watabou.input.KeyBindings;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Actor;
 import com.shatteredpixel.shatteredpixeldungeon.actors.Char;
 import com.shatteredpixel.shatteredpixeldungeon.actors.mobs.Mob;
+import com.shatteredpixel.shatteredpixeldungeon.items.Amulet;
+import com.shatteredpixel.shatteredpixeldungeon.items.Ankh;
+import com.shatteredpixel.shatteredpixeldungeon.items.Dewdrop;
+import com.shatteredpixel.shatteredpixeldungeon.items.Gold;
 import com.shatteredpixel.shatteredpixeldungeon.items.armor.Armor;
+import com.shatteredpixel.shatteredpixeldungeon.items.armor.ClothArmor;
+import com.shatteredpixel.shatteredpixeldungeon.items.artifacts.HornOfPlenty;
+import com.shatteredpixel.shatteredpixeldungeon.items.food.SmallRation;
+import com.shatteredpixel.shatteredpixeldungeon.items.weapon.melee.BattleAxe;
+import com.shatteredpixel.shatteredpixeldungeon.items.weapon.melee.Greataxe;
+import com.shatteredpixel.shatteredpixeldungeon.items.weapon.melee.Greatshield;
+import com.shatteredpixel.shatteredpixeldungeon.items.weapon.melee.HandAxe;
+import com.shatteredpixel.shatteredpixeldungeon.items.weapon.melee.Mace;
+import com.shatteredpixel.shatteredpixeldungeon.items.weapon.melee.RoundShield;
+import com.shatteredpixel.shatteredpixeldungeon.items.weapon.melee.WarHammer;
 import com.shatteredpixel.shatteredpixeldungeon.items.artifacts.Artifact;
 import com.shatteredpixel.shatteredpixeldungeon.items.journal.Guidebook;
 import com.shatteredpixel.shatteredpixeldungeon.items.keys.Key;
@@ -629,8 +643,9 @@ public class FirstPersonView extends Gizmo {
 			advance(m, v, w);
 			if (m.sprite != null && m.sprite.visible && level.heroFOV[m.pos] && !DYING.contains(m.sprite)){
 				light(level, m.pos, m.pos % w, m.pos / w);
-				if (m instanceof Mimic && m.alignment == Char.Alignment.NEUTRAL){
-					mimic(level, m);
+				if (m instanceof Mimic){
+					mimic(level, (Mimic)m, v);
+					if (m.alignment != Char.Alignment.NEUTRAL) marks(m, v);
 				} else {
 					creature(m.sprite, v, m.flying, 0);
 					marks(m, v);
@@ -723,28 +738,45 @@ public class FirstPersonView extends Gizmo {
 			float[] front = facing(level, c);
 			cos = front[0]; sin = front[1];
 		}
-		if (t == Terrain.ALCHEMY){
-			//its middle is see-through in the game too: the water of the floor shows there
-			SmartTexture water = TextureCache.get(level.waterTex());
-			begin(water);
-			float p = PX*0.95f, mx = x + 0.5f, mz = y + 0.5f;
-			wallQuad(mx - cos*4*p, mz - sin*4*p, mx + cos*4*p, mz + sin*4*p, 7*p, 13*p, 0, 0.25f, 0.25f, 0, 1f, 1f);
-			end();
-		}
 		boolean deco = t == Terrain.REGION_DECO || t == Terrain.REGION_DECO_ALT;
 		tileModel(TextureCache.get(level.tilesTex()), tile, t, deco ? Math.min(4, (Dungeon.depth-1)/5) : -1, x + 0.5f, y + 0.5f, cos, sin);
 	}
 
-	//the shape of each kind of furniture. region (sewers, prison, caves, city, halls) matters for decorations only
+	//the shape of each kind of furniture. region (sewers, prison, caves, city, halls) matters for some of them
 	void tileModel( SmartTexture tx, int tile, int t, int region, float x, float z, float cos, float sin ){
 		FirstPersonVoxels.Kind kind = FirstPersonVoxels.Kind.ROUND;
-		float depth = 1f;
-		if (t == Terrain.STATUE || t == Terrain.STATUE_SP) depth = 0.6f;
-		else if (t == Terrain.BARRICADE)                   { kind = FirstPersonVoxels.Kind.FLAT; depth = 3; }
-		else if (region == 2)                              { kind = FirstPersonVoxels.Kind.BOX; depth = 12; }
-		else if (region == 4)                              { kind = FirstPersonVoxels.Kind.FLAT; depth = 5; }
+		FirstPersonVoxels.Cut cut = FirstPersonVoxels.Cut.NONE;
+		float depth = 1f, px = PX*0.95f;
+		int fine = 1;
 		RectF f = tx.uvRectBySize(tile % 16 * 16, tile / 16 * 16, 16, 16);
-		voxels.draw(tx, f, kind, depth, region == 1 ? FirstPersonVoxels.THROUGH : FirstPersonVoxels.AROUND, PX*0.95f, x, 0, z, cos, sin);
+		if (t == Terrain.ALCHEMY){
+			voxels.pot(tx, f, px, x, 0, z);
+			//water in the pot
+			SmartTexture water = TextureCache.get(Dungeon.level.waterTex());
+			begin(water);
+			float r = 4.6f*px, high = 8*px;
+			quad(x-r, high, z-r,  x+r, high, z-r,  x+r, high, z+r,  x-r, high, z+r,  0, 0, 0.3f, 0.3f, 1f, 1f);
+			end();
+			return;
+		}
+		if (t == Terrain.STATUE || t == Terrain.STATUE_SP){
+			depth = 0.35f; fine = 4; cut = FirstPersonVoxels.Cut.SMOOTH;
+		} else if (t == Terrain.BARRICADE){
+			kind = FirstPersonVoxels.Kind.FLAT; depth = 3;
+			cut = Math.min(4, (Dungeon.depth-1)/5) == 2 ? FirstPersonVoxels.Cut.WOOD_GREY : FirstPersonVoxels.Cut.WOOD;
+		} else if (region == 0){
+			fine = 2; cut = FirstPersonVoxels.Cut.BARREL;
+		} else if (region == 1){
+			voxels.cage(tx, f, px, x, 0, z);
+			return;
+		} else if (region == 2){
+			kind = FirstPersonVoxels.Kind.BOX; depth = 12;
+		} else if (region == 3){
+			kind = FirstPersonVoxels.Kind.SQUARE; depth = 0.85f;
+		} else if (region == 4){
+			kind = FirstPersonVoxels.Kind.FLAT; depth = 5;
+		}
+		voxels.draw(tx, f, kind, depth, FirstPersonVoxels.AROUND, cut, fine, px, x, 0, z, cos, sin);
 	}
 
 	//the direction of an open neighbouring square, as cosine and sine of the turn
@@ -762,11 +794,18 @@ public class FirstPersonView extends Gizmo {
 		voxels.draw(img.texture, img.frame(), FirstPersonVoxels.Kind.CHEST, 10, FirstPersonVoxels.ALL, PX*0.72f, x, 0, z, cos, sin);
 	}
 
+	//for FirstPersonArt
+	void mimicModel( SmartTexture tx, RectF f ){
+		voxels.draw(tx, f, FirstPersonVoxels.Kind.CHEST, 10, FirstPersonVoxels.ALL, PX*0.72f, 0, 0, 0, 1, 0);
+	}
+
 	//graves and bones, from their pictures
 	void remainsModel( Image img, Heap.Type type, float x, float z, float cos, float sin ){
-		boolean tomb = type == Heap.Type.TOMB;
-		voxels.draw(img.texture, img.frame(), tomb ? FirstPersonVoxels.Kind.FLAT : FirstPersonVoxels.Kind.ROUND,
-				tomb ? 4 : 0.5f, FirstPersonVoxels.ALL, PX*0.8f, x, 0, z, cos, sin);
+		if (type == Heap.Type.TOMB){
+			voxels.draw(img.texture, img.frame(), FirstPersonVoxels.Kind.FLAT, 4, FirstPersonVoxels.ALL, PX*0.8f, x, 0, z, cos, sin);
+		} else {
+			voxels.skull(img.texture, img.frame(), PX*0.8f, x, 0, z, cos, sin);
+		}
 	}
 
 	private static boolean furnished( int t ){
@@ -1463,21 +1502,51 @@ public class FirstPersonView extends Gizmo {
 	//an item on the floor. It lies still, turned in a way of its own.
 	void loose( Image img, Item it, float x, float y, float z, int seed ){
 		float a = seed*2.4f;
+		if (it instanceof Gold){
+			voxels.coins(img.texture, img.frame(), PX*0.65f, x, y, z, (float)Math.cos(a), (float)Math.sin(a));
+			return;
+		}
+		//things that look alike get the same shape
 		FirstPersonVoxels.Kind kind = FirstPersonVoxels.Kind.ROUND;
+		FirstPersonVoxels.Cut cut = FirstPersonVoxels.Cut.NONE;
 		float depth = 0.7f;
-		if (it instanceof Weapon && !upright(it.image()) && !(it instanceof ThrowingStone)){ kind = FirstPersonVoxels.Kind.FLAT; depth = 1; }
+		int fine = 1;
+		if (it instanceof Scroll)                               { kind = FirstPersonVoxels.Kind.PAPER; fine = 2; }
+		else if (it instanceof Potion)                          { depth = 1f; fine = 2; }
+		else if (it instanceof Runestone)                       { kind = FirstPersonVoxels.Kind.FLAT; depth = 4; }
+		else if (it instanceof Amulet || it instanceof Ankh)    { kind = FirstPersonVoxels.Kind.FLAT; depth = 2; }
+		else if (it.getClass() == Food.class || it instanceof SmallRation){ kind = FirstPersonVoxels.Kind.FLAT; depth = 4; }
+		else if (it instanceof HornOfPlenty)                    { kind = FirstPersonVoxels.Kind.ROLL; depth = 1f; }
+		else if (it instanceof Dewdrop)                         { cut = FirstPersonVoxels.Cut.DROP; depth = 1f; fine = 2; }
+		else if (it instanceof ClothArmor)                      { kind = FirstPersonVoxels.Kind.OPEN; depth = 6; }
+		else if (it instanceof RoundShield || it instanceof Greatshield){ kind = FirstPersonVoxels.Kind.FLAT; depth = 2; }
+		else if (it instanceof WarHammer || it instanceof Mace || it instanceof HandAxe || it instanceof BattleAxe
+				|| it instanceof Greataxe)                      { kind = FirstPersonVoxels.Kind.HEAD; depth = 6; }
+		else if (it instanceof Weapon && !upright(it.image()) && !(it instanceof ThrowingStone)){ kind = FirstPersonVoxels.Kind.FLAT; depth = 1; }
 		else if (it instanceof Key)                             { kind = FirstPersonVoxels.Kind.FLAT; depth = 1; }
 		else if (it instanceof Ring || it instanceof Artifact)  { kind = FirstPersonVoxels.Kind.FLAT; depth = 2; }
 		else if (it instanceof Guidebook)                       { kind = FirstPersonVoxels.Kind.BOX; depth = 4; }
 		else if (it instanceof Armor)                           depth = 0.45f;
-		else if (it instanceof Potion || it instanceof Scroll || it instanceof Bomb) depth = 1f;
-		voxels.draw(img.texture, img.frame(), kind, depth, FirstPersonVoxels.ALL, PX*0.65f, x, y, z, (float)Math.cos(a), (float)Math.sin(a));
+		else if (it instanceof Bomb)                            depth = 1f;
+		voxels.draw(img.texture, img.frame(), kind, depth, FirstPersonVoxels.ALL, cut, fine, PX*0.65f, x, y, z, (float)Math.cos(a), (float)Math.sin(a));
 	}
 
-	private void mimic( Level level, Mob m ){
-		int w = level.width(), pos = m.pos;
-		float[] front = facing(level, pos);
-		chestModel(m.sprite, pos % w + 0.5f, pos / w + 0.5f, front[0], front[1]);
+	//a chest model of the mimic's own frames, so it keeps their details, like the shorter lock
+	private void mimic( Level level, Mimic m, Vis v ){
+		if (m.sprite.texture == null) return;
+		float x = v.x, z = v.z, cos, sin;
+		float[] front;
+		if (m.alignment == Char.Alignment.NEUTRAL){
+			front = facing(level, m.pos);
+		} else {
+			//awake, it turns its lid and teeth to the hero
+			float dx = eyeX - x, dz = eyeY - z, len = Math.max(0.001f, (float)Math.hypot(dx, dz));
+			front = new float[]{dz/len, -dx/len};
+		}
+		if (v.hurt > 0) { tg = 0.4f; tb = 0.4f; }
+		voxels.draw(m.sprite.texture, m.sprite.pose(v.moving, time), FirstPersonVoxels.Kind.CHEST, 10, FirstPersonVoxels.ALL,
+				PX*0.72f, x, 0, z, front[0], front[1]);
+		tr = tg = tb = 1f;
 	}
 
 	//items lying around or shown in the gallery: vessels are round, books and scrolls thick, the rest rounded

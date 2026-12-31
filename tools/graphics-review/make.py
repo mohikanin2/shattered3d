@@ -23,7 +23,7 @@ things = {
     'remains': 'Szczątki bohatera', 'barrel': 'Beczka (kanały)', 'cage': 'Klatka (więzienie)',
     'ironbox': 'Żelazna skrzynia (jaskinie)', 'urn': 'Urna (miasto)', 'gravestone': 'Nagrobek (piekło)',
     'statue': 'Posąg', 'cauldron': 'Kocioł alchemiczny', 'barricade': 'Barykada', 'crystals': 'Kryształy',
-    'boulder': 'Głaz', 'pedestal': 'Cokół', 'well': 'Studnia'}
+    'mimic': 'Mimik', 'boulder': 'Głaz', 'pedestal': 'Cokół', 'well': 'Studnia'}
 
 os.makedirs(os.path.join(out, 'img'), exist_ok=True)
 sections = {'scene': ('Widok w grze', []), 'obj': ('Rzeczy 3D', []), 'mob': ('Moby', []), 'item': ('Itemy', [])}
