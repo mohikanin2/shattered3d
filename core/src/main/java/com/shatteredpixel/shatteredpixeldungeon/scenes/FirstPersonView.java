@@ -26,6 +26,8 @@ import com.shatteredpixel.shatteredpixeldungeon.sprites.ItemSpriteSheet;
 import com.shatteredpixel.shatteredpixeldungeon.ui.Icons;
 import com.shatteredpixel.shatteredpixeldungeon.ui.RenderedTextBlock;
 import com.watabou.noosa.Camera;
+import com.watabou.noosa.ColorBlock;
+import com.watabou.noosa.ui.Cursor;
 import com.watabou.utils.PointF;
 import com.shatteredpixel.shatteredpixeldungeon.Assets;
 import com.shatteredpixel.shatteredpixeldungeon.Dungeon;
@@ -141,22 +143,8 @@ public class FirstPersonView extends Gizmo {
 		MISSILES.clear();
 	}
 
-	//where the pointer was, from -1 (left, top) to 1 (right, bottom)
-	private static float mouseX = Float.NaN;
-
-	//One side of the screen to the other is a full turn, at the same rate everywhere.
-	static void follow( float x, float y, boolean active ){
-		x = Math.max(-1f, Math.min(1f, x));
-		y = Math.max(-1f, Math.min(1f, y));
-		float moved = Float.isNaN(mouseX) ? 0 : x - mouseX;
-		mouseX = x;
-		if (!active) return;
-		yaw += moved * (float)Math.PI;	//x runs from -1 to 1
-		pitch = -0.33f - 0.35f*y;
-	}
-
 	public static void look( float dx, float dy ){
-		yaw += dx * 0.005f;
+		yaw += dx * 2f*(float)Math.PI / Game.width;
 		pitch = Math.max(-0.7f, Math.min(0.5f, pitch - dy * 0.004f));
 	}
 
@@ -1170,11 +1158,30 @@ public class FirstPersonView extends Gizmo {
 	}
 
 	private RenderedTextBlock fps;
+	private ColorBlock crossH, crossV;
 	private float fpsAge;
 
 	private void overlay(){
 		Camera ui = PixelScene.uiCamera;
 		if (ui == null) return;
+
+		if (Cursor.isCursorCaptured()){
+			if (crossH == null){
+				crossH = new ColorBlock(7, 1, 0xFFFFFFFF);
+				crossV = new ColorBlock(1, 7, 0xFFFFFFFF);
+				crossH.camera = crossV.camera = ui;
+			}
+			//red on an enemy
+			int aimed = pick(Game.width/2f, Game.height/2f, false);
+			Char ch = aimed == -1 ? null : Actor.findChar(aimed);
+			int color = ch != null && ch.alignment == Char.Alignment.ENEMY ? 0xFF3333 : 0xFFFFFF;
+			crossH.hardlight(color);
+			crossV.hardlight(color);
+			crossH.x = ui.width/2f - 3; crossH.y = ui.height/2f;
+			crossV.x = ui.width/2f;     crossV.y = ui.height/2f - 3;
+			crossH.draw();
+			crossV.draw();
+		}
 
 		//frames per second, at the top of the screen
 		fpsAge += Game.elapsed;
