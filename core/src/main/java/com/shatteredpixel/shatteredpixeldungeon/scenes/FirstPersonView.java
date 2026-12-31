@@ -1106,6 +1106,8 @@ public class FirstPersonView extends Gizmo {
 	}
 
 	private Image pointer;
+	private RenderedTextBlock fps;
+	private float fpsAge;
 
 	private void overlay(){
 		Camera ui = PixelScene.uiCamera;
@@ -1121,6 +1123,21 @@ public class FirstPersonView extends Gizmo {
 			pointer.y = ui.height/2f;
 			pointer.draw();
 		}
+
+		//frames per second, at the top of the screen
+		fpsAge += Game.elapsed;
+		if (fps == null){
+			fps = PixelScene.renderTextBlock(7);
+			fps.hardlight(0xFFFF66);
+			fps.camera = ui;
+			fpsAge = 1f;
+		}
+		if (fpsAge >= 0.5f){
+			fpsAge = 0;
+			fps.text("FPS: " + Gdx.graphics.getFramesPerSecond());
+		}
+		fps.setPos((ui.width - fps.width())/2f, 2);
+		fps.draw();
 
 		for (Status s : STATUSES){
 			s.age += Game.elapsed;
