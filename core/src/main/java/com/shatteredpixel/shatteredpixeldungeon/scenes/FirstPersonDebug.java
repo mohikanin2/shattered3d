@@ -187,18 +187,15 @@ class FirstPersonDebug {
 				shot("pick");
 				check("pointer over a square gives that square: " + got + " / " + goal, got == goal);
 				startPos = pos;
+				held = FirstPersonView.yaw();
 				FirstPersonView.clicked();
 				GameScene.handleCell(goal);
 				next();
 				break;
 			case 2:
 				if (wait > 0.15f && clicks++ == 0) shot("path");
-				if (wait > 0.1f && Float.isNaN(held) && Dungeon.hero.curAction != null){
-					held = FirstPersonView.yaw();
-					FirstPersonView.look(300, 0);
-					check("mouse does not throw the view on a clicked walk", FirstPersonView.yaw() == held);
-				}
 				if (wait < 4f) return;
+				check("a click and the walk do not turn the view", FirstPersonView.yaw() == held);
 				check("a click walks the hero there: " + pos + " / " + goal, pos == goal);
 				next();
 				break;
@@ -252,11 +249,13 @@ class FirstPersonDebug {
 				next();
 				break;
 			case 7: { //click on the monster until the hero stands next to it and hits
-				if (wait < 0.8f || !Dungeon.hero.ready) return;
+				if (!Dungeon.hero.ready) return;
+				//the player aims with the mouse; nothing turns the view for them
+				if (wait < 0.8f) { FirstPersonView.aimAt(rat.pos % w + 0.5f, rat.pos / w + 0.5f); return; }
 				wait = 0;
 				float[] q = FirstPersonView.onScreen(rat.pos % w + 0.5f, 0.2f, rat.pos / w + 0.5f);
 				int cell = FirstPersonView.pick(q[0], q[1], false);
-				if (cell != rat.pos) { check("pointer over the rat gives its square", false); end(); return; }
+				if (cell != rat.pos) { System.out.println("FPTEST info cell " + cell + " hero " + pos + " rat " + rat.pos + " w " + w + " fov " + l.heroFOV[rat.pos] + " shown " + rat.sprite.visible + " screen " + q[0] + "," + q[1] + " terrain " + (cell < 0 ? -1 : l.map[cell])); shot("rat"); check("pointer over the rat gives its square", false); end(); return; }
 				if (l.adjacent(pos, rat.pos) && startHP == 0) { startHP = rat.HP; shot("fight"); }
 				if (rat.HP < 40) { check("a click on the rat hits it", true); end(); return; }
 				System.out.println("FPTEST info dist " + l.distance(pos, rat.pos) + " hero " + pos + " rat " + rat.pos + " hp " + rat.HP + " action " + Dungeon.hero.curAction);
