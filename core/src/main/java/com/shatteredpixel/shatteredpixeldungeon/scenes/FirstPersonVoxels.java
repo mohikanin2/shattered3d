@@ -222,6 +222,8 @@ class FirstPersonVoxels {
 				//plump: two pixels at the outline, four one pixel in, six in the middle of the body
 				n = 2;
 				if (filled(on, i, j, fw, fh, 1)) n = filled(on, i, j, fw, fh, 2) ? 6 : 4;
+				//a face is one flat plane: no ledge of brows or moustache sticking out over the eyes
+				if (n == 4 && j - highest < Math.round((lowest - highest + 1)*0.45f)) n = 6;
 			} else if (kind == Kind.HEAD){
 				n = broad(on, i, j, fw, fh) ? Math.round(depth) : 2;
 			} else if (kind == Kind.ROUND){
