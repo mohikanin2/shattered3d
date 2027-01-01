@@ -953,6 +953,7 @@ public class FirstPersonView extends Gizmo {
 		tile(visual(DungeonTileSheet.FLOOR, c));
 		quad(x, WALL_H, y,  x+1, WALL_H, y,  x+1, WALL_H, y+1,  x, WALL_H, y+1,  u0, v0, u1, v1, 0.4f, 0.4f);
 
+		if (t == Terrain.BARRICADE) closeUp(level, c, x, y);
 		if (door){
 			door(level, c, x, y, t);
 		}
@@ -1315,6 +1316,28 @@ public class FirstPersonView extends Gizmo {
 			side = swung[1];
 		}
 		leaf(ns, x, y, p, side);
+	}
+
+	//a barricade is lower than the room and has gaps: wall above it and boards behind, so nothing shows through
+	private void closeUp( Level level, int c, int x, int y ){
+		int w = level.width();
+		boolean ns = wall(level, x-1, y) || wall(level, x+1, y);
+		int a = ns ? c - 1 : c - w, b = ns ? c + 1 : c + w;
+		boolean between = (wall(level, a % w, a / w) || level.map[a] == Terrain.BARRICADE)
+				&& (wall(level, b % w, b / w) || level.map[b] == Terrain.BARRICADE);
+		tile(DungeonTileSheet.FLAT_DOOR);
+		if (ns) wallQuad(x, y+0.5f, x+1, y+0.5f, 0, TILE_H, u0, u1, v1, v0, 0.3f, 0.4f);
+		else    wallQuad(x+0.5f, y, x+0.5f, y+1, 0, TILE_H, u0, u1, v1, v0, 0.3f, 0.4f);
+		if (!between) return;
+		tile(DungeonTileSheet.getVisualWithAlts(DungeonTileSheet.FLAT_WALL, c));
+		float top = v1 - (v1 - v0)*BAND;
+		for (float at = 0.4f; at < 0.7f; at += 0.2f){
+			if (ns) wallQuad(x, y+at, x+1, y+at, TILE_H, WALL_H, u0, u1, v1, top, 0.8f, 0.5f);
+			else    wallQuad(x+at, y, x+at, y+1, TILE_H, WALL_H, u0, u1, v1, top, 0.8f, 0.5f);
+		}
+		quad(ns ? x : x+0.4f, TILE_H, ns ? y+0.4f : y,  ns ? x+1 : x+0.6f, TILE_H, ns ? y+0.4f : y,
+				ns ? x+1 : x+0.6f, TILE_H, ns ? y+0.6f : y+1,  ns ? x : x+0.4f, TILE_H, ns ? y+0.6f : y+1,
+				u0, v0, u1, v1, 0.45f, 0.45f);
 	}
 
 	private final HashMap<Integer, float[]> opened = new HashMap<>();
@@ -2591,6 +2614,7 @@ public class FirstPersonView extends Gizmo {
 		Texture.clear();
 		Quad.bindIndices();
 	}
+
 
 
 
